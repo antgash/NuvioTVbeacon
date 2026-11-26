@@ -612,6 +612,8 @@ dependencies {
 // so it installs next to official Nuvio and its updater follows the fork's releases.
 System.getenv("BEACON_APP_ID")?.takeIf { it.isNotBlank() }?.let { beaconAppId ->
     android {
+        // Nuvio Beacon name, icon and TV banner (release builds only; overrides the main resources).
+        sourceSets.getByName("release").res.srcDir("beacon-branding/res")
         defaultConfig {
             applicationId = beaconAppId
             System.getenv("BEACON_VERSION_NAME")?.takeIf { it.isNotBlank() }?.let { versionName = it }
