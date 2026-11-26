@@ -82,6 +82,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             libraryStatusAutomation.get().start()
         }
     }
+    @Inject lateinit var launcherProfileBridge: com.nuvio.tv.core.profile.LauncherProfileBridge
 
     companion object {
         /**
@@ -135,6 +136,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         })
         SentryInitializer.start(this, sentrySettingsDataStore)
         PluginRuntimeHooks.onApplicationCreate(this)
+        // beacon: the launcher asks for profiles without opening Nuvio, so this starts with the app.
+        launcherProfileBridge.start()
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
         val tag = getSharedPreferences("app_locale", Context.MODE_PRIVATE)
