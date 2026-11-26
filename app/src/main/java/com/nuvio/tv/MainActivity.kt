@@ -515,16 +515,16 @@ open class MainActivity : ComponentActivity() {
                 }
             }
 
-            // A home-screen launcher switched profile through LauncherProfileProvider: treat it as chosen.
-            val launcherSelectionPending by launcherProfileBridge.pendingExternalSelection.collectAsState()
-            LaunchedEffect(launcherSelectionPending) {
-                if (launcherSelectionPending) {
-                    launcherProfileBridge.consumeExternalSelection()
-                    if (!hasSelectedProfileThisSession) {
-                        splashTriggered = true
-                        hasSelectedProfileThisSession = true
-                    }
-                }
+            // A home-screen launcher chose the active profile (LauncherProfileProvider): treat it as chosen,
+            // now and on later launches, until a profile is picked inside Nuvio.
+            val launcherProfileId by launcherProfileBridge.launcherProfileId.collectAsState()
+            val activeProfileLoaded by profileManager.activeProfileReady.collectAsState()
+            val chosenByLauncher = activeProfileLoaded && launcherProfileId != null && launcherProfileId == activeProfileId &&
+                !activeProfileHasPin && !hasSelectedProfileThisSession && !profileSwitchedManually
+            if (chosenByLauncher) {
+                splashTriggered = true
+                hasSelectedProfileThisSession = true   // runs once: chosenByLauncher needs it false
+                if (authManager.authState.value is AuthState.FullAccount) startupSyncService.requestSyncNow()
             }
 
             // A launcher asked for the profile picker (e.g. for a PIN-protected profile).
@@ -532,7 +532,7 @@ open class MainActivity : ComponentActivity() {
             LaunchedEffect(launcherPickerRequested) {
                 if (launcherPickerRequested) {
                     launcherProfileBridge.consumeShowPicker()
-                    launcherProfileBridge.consumeExternalSelection()
+                    launcherProfileBridge.clearLauncherProfile()
                     startupSession++
                     splashTriggered = false
                     profileSwitchedManually = true
