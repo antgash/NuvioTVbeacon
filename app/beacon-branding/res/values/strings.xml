@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Nuvio Beacon</string>
+    <string name="cd_nuvio_logo" translatable="false">Nuvio Beacon</string>
+    <string name="about_made_with_love" translatable="false">Nuvio Beacon · built on Nuvio, made with ❤️ by Tapframe and friends</string>
 </resources>

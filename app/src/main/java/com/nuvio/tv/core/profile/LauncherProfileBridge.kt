@@ -13,6 +13,7 @@ import coil3.toBitmap
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.sync.ProfileSyncService
 import com.nuvio.tv.core.sync.StartupSyncService
+import com.nuvio.tv.core.sync.androidtv.AndroidTvChannelSyncService
 import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.tv.data.local.ProfileLockStateDataStore
 import com.nuvio.tv.data.remote.supabase.AvatarRepository
@@ -56,12 +57,13 @@ class LauncherProfileBridge @Inject constructor(
     private val startupSyncService: StartupSyncService,
     private val authManager: AuthManager,
     private val avatarRepository: AvatarRepository,
-    private val memberAccessRepository: MemberAccessRepository
+    private val memberAccessRepository: MemberAccessRepository,
+    private val channelSyncService: dagger.Lazy<AndroidTvChannelSyncService>
 ) {
     companion object {
         private const val TAG = "LauncherProfileBridge"
         private const val PREFS = "launcher_profile_bridge"
-        private const val KEY_PENDING_SELECTION = "pending_external_selection"
+        private const val KEY_LAUNCHER_PROFILE = "launcher_profile_id"
 
         /** Intent extra on MainActivity: show the profile picker (used for PIN-protected profiles). */
         const val EXTRA_SHOW_PROFILES = "com.nuvio.tv.extra.SHOW_PROFILES"
@@ -79,13 +81,14 @@ class LauncherProfileBridge @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private val _pendingExternalSelection = MutableStateFlow(prefs.getBoolean(KEY_PENDING_SELECTION, false))
+    private val _launcherProfileId = MutableStateFlow(prefs.getInt(KEY_LAUNCHER_PROFILE, 0).takeIf { it > 0 })
 
     /**
-     * True after a launcher switched profile. MainActivity consumes it and treats the profile as
-     * already chosen, so opening Nuvio goes straight into it instead of the picker.
+     * The profile a launcher last switched to (kept across restarts). While it is still the active profile,
+     * MainActivity treats it as already chosen, so opening Nuvio (or a title from the launcher) goes straight
+     * into it instead of the profile picker. Choosing a profile inside Nuvio makes it stop matching.
      */
-    val pendingExternalSelection: StateFlow<Boolean> = _pendingExternalSelection.asStateFlow()
+    val launcherProfileId: StateFlow<Int?> = _launcherProfileId.asStateFlow()
 
     private val _showPickerRequested = MutableStateFlow(false)
 
@@ -107,9 +110,10 @@ class LauncherProfileBridge @Inject constructor(
         }
     }
 
-    fun consumeExternalSelection() {
-        _pendingExternalSelection.value = false
-        prefs.edit().putBoolean(KEY_PENDING_SELECTION, false).apply()
+    /** Forget the launcher's choice (the person asked for Nuvio's own picker). */
+    fun clearLauncherProfile() {
+        _launcherProfileId.value = null
+        prefs.edit().remove(KEY_LAUNCHER_PROFILE).apply()
     }
 
     fun requestShowPicker() {
@@ -138,12 +142,16 @@ class LauncherProfileBridge @Inject constructor(
                 withTimeoutOrNull(5_000) { profileManager.profiles.first { list -> list.any { it.id == profileId } } }
                     ?: return SwitchResult.FAILED
                 profileManager.setActiveProfile(profileId)
+                withTimeoutOrNull(3_000) { profileManager.activeProfileId.first { it == profileId } }
+                // Publish the new profile's saved Continue Watching to the home screen right away, instead of
+                // waiting for the sync below and the channel's 2 s debounce. Fresher data follows when it lands.
+                withTimeoutOrNull(4_000) { runCatching { channelSyncService.get().reconcileFromCache() } }
                 if (authManager.authState.value is AuthState.FullAccount) {
                     startupSyncService.requestSyncNow()
                 }
             }
-            prefs.edit().putBoolean(KEY_PENDING_SELECTION, true).apply()
-            _pendingExternalSelection.value = true
+            prefs.edit().putInt(KEY_LAUNCHER_PROFILE, profileId).apply()
+            _launcherProfileId.value = profileId
             SwitchResult.OK
         } catch (error: CancellationException) {
             throw error
