@@ -176,10 +176,10 @@ jobs:
           mapfile -t apks < <(find app/build/outputs/apk/full/release -maxdepth 1 -name '*.apk' | sort)
           [ ${#apks[@]} -gt 0 ] || { echo "No APKs were built" >&2; exit 1; }
           git tag "$VER"
-          git push origin "refs/tags/$VER"
+          git push --force origin "refs/tags/$VER"   # replaces a tag left by a run that failed after pushing it
           args=(--verify-tag --title "Nuvio $VER" --notes "Official Nuvio ${{ matrix.target.tag }} with this fork's changes (beacon ${{ steps.apply.outputs.beacon_sha }}). Installs next to official Nuvio as $BEACON_APP_ID.")
           if [ "${{ matrix.target.prerelease }}" = "true" ]; then args+=(--prerelease --latest=false); else args+=(--latest); fi
-          gh release create "$VER" "${apks[@]}" "${args[@]}"
+          gh release create "$VER" "${apks[@]}" --repo "$GITHUB_REPOSITORY" "${args[@]}"
 
       - name: Keep the newest 8 releases
         env:
