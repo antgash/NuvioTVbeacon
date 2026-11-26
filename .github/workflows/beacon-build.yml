@@ -1,0 +1,191 @@
+name: Build beacon Nuvio
+
+# Follows official Nuvio's stable and beta releases. For each new one it re-applies this fork's changes
+# (the commits on the `beacon` branch), builds signed APKs and publishes them as a release here, where the
+# fork's built-in updater looks. Our own changes are rebuilt too: their release is "<nuvio version>+beacon.<n>".
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # every 6 hours
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: "Build again even if nothing changed (bumps the beacon build number)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: beacon-build
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: NuvioMedia/NuvioTV
+  BEACON_APP_ID: com.nuvio.tv.beacon
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: beacon
+          fetch-depth: 1
+      - name: Pick the Nuvio releases to build
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REBUILD: ${{ inputs.rebuild || false }}
+        run: |
+          gh api "repos/$UPSTREAM/releases?per_page=50" > upstream.json
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > ours.json
+          # Our changes are written against this Nuvio version; older Nuvio releases are skipped.
+          export MIN_VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+          BEACON_SHA=$(git rev-parse HEAD) python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          def key(tag):
+              m = re.match(r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", tag)
+              if not m: return None
+              pre = m.group(4)
+              parts = [] if not pre else [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")]
+              return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if pre else 1, parts)
+          floor = key(os.environ.get("MIN_VERSION", "0.0.0")) or key("0.0.0")
+          up = [r for r in json.load(open("upstream.json")) if not r["draft"] and key(r["tag_name"]) and key(r["tag_name"]) >= floor]
+          up.sort(key=lambda r: key(r["tag_name"]), reverse=True)
+          stable = next((r for r in up if not r["prerelease"] and "-" not in r["tag_name"]), None)
+          beta = next((r for r in up if r["prerelease"] or "-" in r["tag_name"]), None)
+          picks = [r for r in (stable, beta) if r]
+          if stable and beta and key(beta["tag_name"]) < key(stable["tag_name"]):
+              picks = [stable]   # no beta newer than the stable release
+          ours = json.load(open("ours.json"))
+          sha = os.environ["BEACON_SHA"]
+          rebuild = os.environ.get("REBUILD") == "true"
+          targets = []
+          for r in picks:
+              tag = r["tag_name"]; base = tag.lstrip("vV")
+              mine = [o for o in ours if o["tag_name"].startswith(base + "+beacon.")]
+              nums = [int(o["tag_name"].rsplit(".", 1)[1]) for o in mine if o["tag_name"].rsplit(".", 1)[1].isdigit()]
+              built = any(sha in (o.get("body") or "") for o in mine)
+              if built and not rebuild: continue
+              n = (max(nums) if nums else 0) + 1
+              targets.append({"tag": tag, "version": f"{base}+beacon.{n}", "n": n,
+                              "prerelease": bool(r["prerelease"] or "-" in tag)})
+          print("targets=" + json.dumps(targets))
+          PY
+          cat "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.targets != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: beacon
+          fetch-depth: 0
+
+      - name: Put this fork's changes on top of Nuvio ${{ matrix.target.tag }}
+        id: apply
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/$UPSTREAM.git"
+          git fetch --quiet --tags upstream dev
+          BEACON_SHA=$(git rev-parse origin/beacon)
+          BASE=$(git merge-base origin/beacon upstream/dev)
+          echo "Our changes: $(git rev-list --count "$BASE..origin/beacon") commits on top of $BASE"
+          git checkout --quiet -b build "refs/tags/${{ matrix.target.tag }}"
+          if ! git cherry-pick "$BASE..origin/beacon"; then
+            git cherry-pick --abort || true
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "beacon_sha=$BEACON_SHA" >> "$GITHUB_OUTPUT"
+          echo "upstream_code=$(grep -oP 'versionCode = \K\d+' app/build.gradle.kts | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Report a clash with Nuvio's changes
+        if: failure() && steps.apply.outputs.conflict == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="beacon build: our changes clash with Nuvio ${{ matrix.target.tag }}"
+          if gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number' 2>/dev/null | grep -q .; then
+            echo "Already reported."; exit 0
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "$TITLE" \
+            --body "Re-applying the \`beacon\` branch on top of Nuvio ${{ matrix.target.tag }} hit a conflict, so no build was published. The previous build keeps working. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            || echo "Couldn't open an issue (issues may be off for this fork)."
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Settings and signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BEACON_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.BEACON_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "Add the BEACON_KEYSTORE_BASE64 and BEACON_KEYSTORE_PASSWORD secrets first." >&2
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/beacon.jks"
+          # Nuvio's public server settings for third-party clients: https://nuvio.tv/docs/server-api#publishable-key
+          {
+            echo "NUVIO_SUPABASE_URL=https://api.nuvio.tv"
+            echo "NUVIO_SUPABASE_ANON_KEY=sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN"
+            echo "AVATAR_PUBLIC_BASE_URL=https://api.nuvio.tv/storage/v1/object/public/avatars"
+            echo "TRAKT_REDIRECT_URI=urn:ietf:wg:oauth:2.0:oob"
+          } > local.properties
+          touch local.dev.properties
+          {
+            echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/beacon.jks"
+            echo "NUVIO_RELEASE_KEY_ALIAS=beacon"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "BEACON_VERSION_NAME=${{ matrix.target.version }}"
+            echo "BEACON_VERSION_CODE=$(( ${{ steps.apply.outputs.upstream_code }} * 100 + ${{ matrix.target.n }} ))"
+            echo "BEACON_UPDATE_REPO=$GITHUB_REPOSITORY"
+          } >> "$GITHUB_ENV"
+
+      - name: Usenet sidecars
+        run: |
+          python3 native/usenet/scripts/fetch_prebuilts.py
+          python3 native/usenet/scripts/check_prebuilts.py
+
+      - name: Build
+        run: ./gradlew :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' :app:assembleFullRelease --stacktrace
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ matrix.target.version }}"
+          mapfile -t apks < <(find app/build/outputs/apk/full/release -maxdepth 1 -name '*.apk' | sort)
+          [ ${#apks[@]} -gt 0 ] || { echo "No APKs were built" >&2; exit 1; }
+          git tag "$VER"
+          git push origin "refs/tags/$VER"
+          args=(--verify-tag --title "Nuvio $VER" --notes "Official Nuvio ${{ matrix.target.tag }} with this fork's changes (beacon ${{ steps.apply.outputs.beacon_sha }}). Installs next to official Nuvio as $BEACON_APP_ID.")
+          if [ "${{ matrix.target.prerelease }}" = "true" ]; then args+=(--prerelease --latest=false); else args+=(--latest); fi
+          gh release create "$VER" "${apks[@]}" "${args[@]}"
+
+      - name: Keep the newest 8 releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[8:][].tagName' | while read -r t; do
+            gh release delete "$t" --repo "$GITHUB_REPOSITORY" -y --cleanup-tag || true
+          done
