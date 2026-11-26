@@ -303,6 +303,9 @@ open class MainActivity : ComponentActivity() {
     lateinit var profileManager: ProfileManager
 
     @Inject
+    lateinit var launcherProfileBridge: com.nuvio.tv.core.profile.LauncherProfileBridge
+
+    @Inject
     lateinit var authManager: AuthManager
 
     @Inject
@@ -414,6 +417,7 @@ open class MainActivity : ComponentActivity() {
         val launchEpisode = intent?.getIntExtra("episode", -1)?.takeIf { it >= 0 }
         val launchEpisodeTitle = intent?.getStringExtra("episodeTitle")
         captureDeepLinkIntent(intent)
+        captureLauncherProfileIntent(intent)
 
         setContent {
             var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
@@ -499,6 +503,35 @@ open class MainActivity : ComponentActivity() {
                     activeProfile?.profileBackgroundId?.let {
                         profileBackgroundRepository.loadSelectedAndPreload(it)
                     }
+                }
+            }
+
+            // A home-screen launcher switched profile through LauncherProfileProvider: treat it as chosen.
+            val launcherSelectionPending by launcherProfileBridge.pendingExternalSelection.collectAsState()
+            LaunchedEffect(launcherSelectionPending) {
+                if (launcherSelectionPending) {
+                    launcherProfileBridge.consumeExternalSelection()
+                    if (!hasSelectedProfileThisSession) {
+                        splashTriggered = true
+                        hasSelectedProfileThisSession = true
+                    }
+                }
+            }
+
+            // A launcher asked for the profile picker (e.g. for a PIN-protected profile).
+            val launcherPickerRequested by launcherProfileBridge.showPickerRequested.collectAsState()
+            LaunchedEffect(launcherPickerRequested) {
+                if (launcherPickerRequested) {
+                    launcherProfileBridge.consumeShowPicker()
+                    launcherProfileBridge.consumeExternalSelection()
+                    startupSession++
+                    splashTriggered = false
+                    profileSwitchedManually = true
+                    focusedSplashColor = null
+                    focusedSplashBgUrl = null
+                    focusedSplashCacheKey = null
+                    focusedSplashTheme = null
+                    hasSelectedProfileThisSession = false
                 }
             }
 
@@ -1387,6 +1420,14 @@ open class MainActivity : ComponentActivity() {
         setIntent(intent)
         captureDeepLinkIntent(intent)
         captureLaunchIntent(intent)
+        captureLauncherProfileIntent(intent)
+    }
+
+    private fun captureLauncherProfileIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(com.nuvio.tv.core.profile.LauncherProfileBridge.EXTRA_SHOW_PROFILES, false) == true) {
+            intent.removeExtra(com.nuvio.tv.core.profile.LauncherProfileBridge.EXTRA_SHOW_PROFILES)
+            launcherProfileBridge.requestShowPicker()
+        }
     }
 
     private fun captureDeepLinkIntent(intent: Intent?) {
