@@ -136,6 +136,11 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.BEACON_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.BEACON_KEYSTORE_PASSWORD }}
+          # Optional: your own free apps on each tracking service. Without them that service's sign-in is unavailable.
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          MDBLIST_CLIENT_ID: ${{ secrets.MDBLIST_CLIENT_ID }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
             echo "Add the BEACON_KEYSTORE_BASE64 and BEACON_KEYSTORE_PASSWORD secrets first." >&2
@@ -148,6 +153,10 @@ jobs:
             echo "NUVIO_SUPABASE_ANON_KEY=sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN"
             echo "AVATAR_PUBLIC_BASE_URL=https://api.nuvio.tv/storage/v1/object/public/avatars"
             echo "TRAKT_REDIRECT_URI=urn:ietf:wg:oauth:2.0:oob"
+            for k in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
+              v=$(printf '%s' "${!k}" | tr -d '\r\n[:space:]')
+              if [ -n "$v" ]; then echo "$k=$v"; echo "Using $k" >&2; else echo "No $k secret: that sign-in stays unavailable" >&2; fi
+            done
           } > local.properties
           touch local.dev.properties
           {
