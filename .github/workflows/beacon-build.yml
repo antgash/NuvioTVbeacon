@@ -155,7 +155,9 @@ jobs:
             echo "TRAKT_REDIRECT_URI=urn:ietf:wg:oauth:2.0:oob"
             for k in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
               v=$(printf '%s' "${!k}" | tr -d '\r\n[:space:]')
-              if [ -n "$v" ]; then echo "$k=$v"; echo "Using $k" >&2; else echo "No $k secret: that sign-in stays unavailable" >&2; fi
+              if [ -n "$v" ]; then echo "$k=$v"; echo "Using $k" >&2
+              elif [ "$k" = TRAKT_CLIENT_SECRET ]; then echo "No $k (fine: new Trakt apps sign in with the client ID only)" >&2
+              else echo "No $k secret: that sign-in stays unavailable" >&2; fi
             done
           } > local.properties
           touch local.dev.properties
