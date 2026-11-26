@@ -4,9 +4,16 @@ internal data class SemanticVersion(
     val major: Long,
     val minor: Long,
     val patch: Long,
-    val prerelease: List<String>
+    val prerelease: List<String>,
+    /** beacon fork rebuilds of the same Nuvio version: "+beacon.N" (0 when absent). */
+    val forkBuild: Long = 0
 ) : Comparable<SemanticVersion> {
     override fun compareTo(other: SemanticVersion): Int {
+        val base = compareBase(other)
+        return if (base != 0) base else compareValues(forkBuild, other.forkBuild)
+    }
+
+    private fun compareBase(other: SemanticVersion): Int {
         compareValues(major, other.major).takeIf { it != 0 }?.let { return it }
         compareValues(minor, other.minor).takeIf { it != 0 }?.let { return it }
         compareValues(patch, other.patch).takeIf { it != 0 }?.let { return it }
@@ -47,7 +54,7 @@ internal object VersionUtils {
     private val versionPattern = Regex(
         "^(\\d+)\\.(\\d+)\\.(\\d+)" +
             "(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?" +
-            "(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+            "(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$"
     )
 
     fun normalize(raw: String?): String {
@@ -64,7 +71,9 @@ internal object VersionUtils {
             prerelease = match.groupValues[4]
                 .takeIf(String::isNotEmpty)
                 ?.split('.')
-                .orEmpty()
+                .orEmpty(),
+            forkBuild = Regex("(?:^|\\.)beacon\\.(\\d+)(?:\\.|$)").find(match.groupValues[5])
+                ?.groupValues?.get(1)?.toLongOrNull() ?: 0
         )
     }
 
