@@ -524,11 +524,14 @@ class StreamRepositoryImpl @Inject constructor(
     }
 
     private fun presentStreams(result: AddonStreams, debridSettings: DebridSettings): AddonStreams {
+        // Nuvio Beacon: leave out 8K streams this device can't decode (they fail in both players).
+        val playable = result.streams.filterNot { com.nuvio.tv.core.player.DeviceVideoCaps.isBeyondDevice(it) }
+        val shown = if (playable.size == result.streams.size) result else result.copy(streams = playable)
         return debridStreamPresentation.apply(
-            groups = listOf(result),
+            groups = listOf(shown),
             settings = debridSettings,
             includeBadgeMatches = false
-        ).firstOrNull() ?: result
+        ).firstOrNull() ?: shown
     }
 
     private fun mergeStreams(existing: List<Stream>, incoming: List<Stream>): List<Stream> {
