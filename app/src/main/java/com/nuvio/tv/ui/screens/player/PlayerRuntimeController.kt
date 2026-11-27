@@ -729,6 +729,11 @@ class PlayerRuntimeController(
     internal var heldPercentResumeFrameRelease: (() -> Unit)? = null
     internal val autoSyncOverrides = mutableMapOf<String, AutoSyncOverride>()
     internal var subtitleBeforeToggleOff: SubtitleBeforeToggleOff? = null
+    /**
+     * The saved progress this stream started from (kept after [pendingResumeProgress] is used up), so an automatic
+     * engine switch on a startup error resumes there instead of starting over and saving 0 as the progress.
+     */
+    internal var startupResumeProgress: WatchProgress? = null
     internal var hasRetriedCurrentStreamAfter416: Boolean = false
     internal var isReleasingPlayer: Boolean = false
     internal var cachedDecoderPriority: Int = 1
