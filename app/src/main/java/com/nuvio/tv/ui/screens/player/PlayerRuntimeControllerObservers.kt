@@ -540,6 +540,7 @@ internal fun PlayerRuntimeController.loadSavedProgressFor(season: Int?, episode:
 
     scope.launch {
         pendingResumeProgress = null
+        startupResumeProgress = null
         val local = if (isCloudLibraryPlayback) {
             loadCloudLibraryResumeProgress()
         } else if (season != null && episode != null) {
@@ -558,6 +559,7 @@ internal fun PlayerRuntimeController.loadSavedProgressFor(season: Int?, episode:
 
             if (saved.isInProgress()) {
                 pendingResumeProgress = saved
+                startupResumeProgress = saved
                 if (isUsingMpvEngine()) {
                     _uiState.update { it.copy(pendingSeekPosition = null) }
                     mpvView?.let { view ->
@@ -590,6 +592,7 @@ internal suspend fun PlayerRuntimeController.loadSavedProgressSuspend(season: In
     if (!isCloudLibraryPlayback && progressContentId == null) return
 
     pendingResumeProgress = null
+    startupResumeProgress = null
     val local = if (isCloudLibraryPlayback) {
         loadCloudLibraryResumeProgress()
     } else if (season != null && episode != null) {
@@ -607,6 +610,7 @@ internal suspend fun PlayerRuntimeController.loadSavedProgressSuspend(season: In
     progress?.let { saved ->
         if (saved.isInProgress()) {
             pendingResumeProgress = saved
+            startupResumeProgress = saved
             Log.d(
                 PlayerRuntimeController.TAG,
                 "loadSavedProgressSuspend: set pendingResumeProgress " +
