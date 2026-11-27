@@ -65,6 +65,11 @@ class UpdateViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            downloadStore.progress.collect { p ->
+                if (p != null) _uiState.update { if (it.isDownloading) it.copy(downloadProgress = p) else it }
+            }
+        }
+        viewModelScope.launch {
             val enabled = updatePreferences.updateBannerEnabled.first()
             val channel = updatePreferences.getOrInitializeUpdateChannel()
             val autoInstallEnabled = updatePreferences.autoInstallEnabled.first()
@@ -268,20 +273,8 @@ class UpdateViewModel @Inject constructor(
                 )
             }
 
-            var lastShown = -1f
-            val result = withContext(Dispatchers.IO) {
-                downloadStore.download(update) { downloaded, total ->
-                    // GitHub's download redirect often has no Content-Length (or it is stripped), which left the bar
-                    // stuck at 0: fall back to the size the release lists for the file.
-                    val size = total?.takeIf { it > 0 } ?: update.assetSizeBytes?.takeIf { it > 0 }
-                    val progress = size?.let { (downloaded.toFloat() / it.toFloat()).coerceIn(0f, 1f) }
-                    // Update the state only when the bar visibly moves (about every 0.5%), not on every 8 KB read.
-                    if (progress == null || progress - lastShown >= 0.005f || progress >= 1f) {
-                        lastShown = progress ?: lastShown
-                        _uiState.update { it.copy(downloadProgress = progress) }
-                    }
-                }
-            }
+            // Progress comes from the store, so it also moves when the download is the background job's, which this call waits for.
+            val result = withContext(Dispatchers.IO) { downloadStore.download(update) }
 
             result
                 .onSuccess { file ->
