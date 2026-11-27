@@ -825,8 +825,15 @@ open class MainActivity : ComponentActivity() {
 
                     val shouldShowProfileSelection =
                         !hasSelectedProfileThisSession && (profiles.size > 1 || activeProfileHasPin)
+                    // Until the saved profiles have loaded, the list is a single placeholder, which used to skip
+                    // "who's watching" for a moment: a title opened from the launcher started playing, then the
+                    // picker replaced it (tearing the player down before it knew the length, which then counted as
+                    // watched). Wait on the loading screen until the real profiles are known.
+                    val profilesLoaded by profileManager.profilesReady.collectAsState()
 
-                    if (shouldShowProfileSelection) {
+                    if (!profilesLoaded || !activeProfileLoaded) {
+                        startupDestination = StartupDestination.Loading
+                    } else if (shouldShowProfileSelection) {
                         startupDestination = if (splashTriggered) StartupDestination.Loading else StartupDestination.ProfileSelection
                         ProfileSelectionScreen(
                             onProfileClicked = {
