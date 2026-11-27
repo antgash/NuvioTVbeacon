@@ -43,8 +43,6 @@ Nuvio Beacon exposes its profiles to the launcher through a read-only content pr
 
 Nuvio publishes Continue Watching and Play Next entries to the Android TV home channels, and beacon reads them. When you switch profile from the launcher, Nuvio Beacon immediately publishes **that profile's** cached Continue Watching list, so the row on beacon's Home changes at once instead of after the next background sync.
 
-<div align="center"><img src="beacon-docs/mockup-home.png" alt="Illustration of beacon Home with the profile button and Continue watching" width="800" /></div>
-
 ## Automatic updates
 
 A scheduled GitHub Actions workflow (`.github/workflows/beacon-build.yml`, every 6 hours) does the following:
@@ -67,9 +65,12 @@ Choose an icon and banner in Nuvio Beacon's settings under **Choose App Icon & B
 
 ## Install
 
+**From beacon (easiest):** install the [beacon home app](https://github.com/antgash/BeaconHome), then open its menu and go to *Updates & downloads → Download Nuvio Beacon*. beacon downloads and installs it from this repo's Releases, and after that Nuvio Beacon updates itself.
+
+**By hand:**
 1. Download the latest APK from [Releases](../../releases).
 2. Install it. It does not replace official Nuvio, so you can keep both.
-3. Install beacon, then open its profile button on Home.
+3. Install [beacon](https://github.com/antgash/BeaconHome), then open its profile button on Home.
 
 ## Credits and licence
 
