@@ -122,10 +122,13 @@ class LauncherProfileBridge @Inject constructor(
      * [nextUp] marks a "next episode" card, which is dismissed rather than having progress removed.
      */
     suspend fun removeContinueWatching(contentId: String, season: Int?, episode: Int?, nextUp: Boolean): Boolean = try {
-        if (nextUp) {
-            traktSettingsDataStore.addDismissedNextUpKey(contentId.trim())
-        } else {
+        // The launcher's "Continue watching" row mixes in-progress items and next-up cards, so decide here
+        // (as Nuvio's own Home does) from what is actually in progress, not from the launcher's flag.
+        val inProgress = watchProgressRepository.continueWatching.first().any { it.contentId == contentId }
+        if (inProgress || !nextUp) {
             watchProgressRepository.removeProgress(contentId = contentId, season = null, episode = null)
+        } else {
+            traktSettingsDataStore.addDismissedNextUpKey(contentId.trim())
         }
         runCatching { channelSyncService.get().reconcileFromCache() }
         true
