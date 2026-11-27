@@ -76,6 +76,11 @@ class ProfileManager internal constructor(
         .take(1)
         .stateIn(scope, SharingStarted.Eagerly, false)
 
+    /** True once the saved profile list has loaded (until then [profiles] holds a single placeholder). */
+    val profilesReady: StateFlow<Boolean> = profileDataStore.profilesList
+        .map { true }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
     val hasEverSelectedProfile: StateFlow<Boolean> = profileDataStore.hasEverSelectedProfile
         .stateIn(scope, SharingStarted.Eagerly, false)
 
