@@ -48,6 +48,17 @@ internal fun PlayerRuntimeController.maybeAutoSwitchInternalPlayerOnStartupError
     clearChapterSkipState()
     recomputeMergedSkipIntervals()
 
+    // The failed engine has usually used up the resume point already: give it back to the new engine (or keep where
+    // playback had got to, if further), so it doesn't start from the beginning and then save that as the progress.
+    val reachedMs = currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: 0L
+    val resume = pendingResumeProgress ?: startupResumeProgress
+    if (resume != null && resume.position > reachedMs) {
+        pendingResumeProgress = resume
+    } else if (reachedMs > 0L) {
+        pendingResumeProgress = null
+        _uiState.update { it.copy(pendingSeekPosition = reachedMs) }
+    }
+
     val switchingToMpv = targetEngine == InternalPlayerEngine.MVP_PLAYER
     pendingMpvHardRestartOnNextAttach = switchingToMpv
     delayMpvResumeSeekUntilVideoTrack = switchingToMpv
