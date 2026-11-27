@@ -1,32 +1,76 @@
 <div align="center">
 
-  <img src="assets/brand/app_logo_wordmark.png" alt="Nuvio" width="300" />
+<img src="beacon-docs/icon.png" alt="Nuvio Beacon icon" width="160" />
 
-  <p>
-    A free, open-source media app for your phone, your desktop, and the TV you already own.
-    <br />
-    Bring your own sources. Nuvio turns them into a library with artwork, ratings, subtitles, and your place saved on every screen.
-  </p>
+# Nuvio Beacon
 
-  [Website](https://nuvio.tv) · [GitHub releases](https://github.com/NuvioMedia/NuvioTV/releases/latest) · [Support Nuvio](https://nuvio.tv/support)
+**A fork of [Nuvio TV](https://github.com/NuvioMedia/NuvioTV) built to work hand in hand with the beacon launcher.**
+
+<img src="beacon-docs/banner.png" alt="Nuvio Beacon banner" width="640" />
 
 </div>
 
-## Get Nuvio TV
+Nuvio Beacon is the official Nuvio TV app with a small set of patches on top. Everything else (playback, add-ons, library, settings) is Nuvio, unchanged. The patches exist so that the app and the [beacon launcher](https://github.com/antgash/BeaconHome) feel like one product on an Android TV.
 
-- [Android TV on Google Play](https://play.google.com/store/apps/details?id=com.nuvio.app)
-- [Android TV APK](https://github.com/NuvioMedia/NuvioTV/releases/latest)
+> The images marked "illustration" below are mock-ups made for this document, not real screenshots.
 
-## Build from source
+## What's different from official Nuvio
 
-```bash
-git clone https://github.com/NuvioMedia/NuvioTV.git
-cd NuvioTV
-./gradlew :app:assembleFullDebug
-```
+| | Official Nuvio TV | Nuvio Beacon |
+|---|---|---|
+| Works with beacon (profile switching, Continue Watching) | No | **Yes** |
+| App id | `com.nuvio.tv` | `com.nuvio.tv.beacon`, installs **side by side** with official Nuvio |
+| Updates | Official releases | Follows official **stable and beta** releases automatically, with the patches re-applied |
+| In-app updater | Official repo | This fork's releases |
+| Trakt sign-in | Needs your own client secret | PKCE sign-in, client ID only |
+| Branding | Nuvio | New icon, banner, About logo and five colour variants |
+| Update progress bar | Can stall at 0 % | Fixed |
 
-Nuvio TV is built with Kotlin, Jetpack Compose, TV Material 3, and Media3. Development requires Android Studio, a JDK, and the Android SDK.
+## Integration with beacon
 
-## License
+### Profiles from the launcher
 
-[GNU General Public License v3.0](./LICENSE)
+Nuvio Beacon exposes its profiles to the launcher through a read-only content provider (`content://com.nuvio.tv.beacon.launcher/profiles`). beacon shows a profile button on Home, and picking a profile there opens Nuvio Beacon already signed into it.
+
+<div align="center"><img src="beacon-docs/mockup-profiles.png" alt="Illustration of switching profiles from beacon" width="800" /></div>
+
+- **Only names, colours and avatars are shared.** Nothing else about a profile leaves the app.
+- **PIN-protected profiles stay protected.** The launcher can't bypass a PIN. Nuvio opens on its profile screen so the PIN is asked there.
+- **No profile picker after a launcher switch.** The launcher's choice is remembered, so Nuvio skips "Who's watching?". This also applies when you open Nuvio from a Continue Watching item. Picking a profile inside Nuvio ends the launcher override.
+- The profile button in beacon is hidden when no compatible Nuvio is installed.
+
+### Continue Watching on the launcher
+
+Nuvio publishes Continue Watching and Play Next entries to the Android TV home channels, and beacon reads them. When you switch profile from the launcher, Nuvio Beacon immediately publishes **that profile's** cached Continue Watching list, so the row on beacon's Home changes at once instead of after the next background sync.
+
+<div align="center"><img src="beacon-docs/mockup-home.png" alt="Illustration of beacon Home with the profile button and Continue watching" width="800" /></div>
+
+## Automatic updates
+
+A scheduled GitHub Actions workflow (`.github/workflows/beacon-build.yml`, every 6 hours) does the following:
+
+1. Finds the newest official stable release and the newest official beta.
+2. Applies this fork's patch commits (the `beacon` branch) on top of each upstream tag.
+3. Builds and signs the APKs and publishes a release named `<nuvio version>+beacon.<n>`. Betas are marked as pre-releases.
+4. Keeps the newest 8 releases.
+5. If the patches no longer apply cleanly to a new upstream version, it opens an issue instead of publishing a broken build.
+
+The in-app updater follows this fork's releases, so a new official version arrives as a normal update in Nuvio Beacon. The Android version code is the upstream code × 100 + `n`, so builds always upgrade correctly.
+
+Repository secrets used by the workflow: `BEACON_KEYSTORE_BASE64` and `BEACON_KEYSTORE_PASSWORD` (required), and optionally `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`, `SIMKL_CLIENT_ID` and `MDBLIST_CLIENT_ID`.
+
+## Branding
+
+Choose an icon and banner in Nuvio Beacon's settings under **Choose App Icon & Banner**.
+
+<div align="center"><img src="beacon-docs/icon-variants.png" alt="Icon colour variants" width="800" /></div>
+
+## Install
+
+1. Download the latest APK from [Releases](../../releases).
+2. Install it. It does not replace official Nuvio, so you can keep both.
+3. Install beacon, then open its profile button on Home.
+
+## Credits and licence
+
+Nuvio TV is by the [NuvioMedia](https://github.com/NuvioMedia/NuvioTV) team, and this fork keeps its GPL-3.0 licence (see `LICENSE`). Nuvio Beacon is an unofficial fork and isn't affiliated with the Nuvio project.
