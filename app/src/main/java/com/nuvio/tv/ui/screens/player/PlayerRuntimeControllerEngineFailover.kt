@@ -12,6 +12,8 @@ internal fun PlayerRuntimeController.maybeAutoSwitchInternalPlayerOnStartupError
     detailedError: String,
     allowEngineFailover: Boolean
 ): Boolean {
+    // Nuvio Beacon: a stream this device can't play, or one the other engine already failed on, moves on to the next.
+    if (tryBeaconNextStream(detailedError)) return true
     if (!allowEngineFailover) return false
     if (!autoSwitchInternalPlayerOnErrorEnabled) return false
     if (startupEngineFailoverTriggered) return false
@@ -30,6 +32,7 @@ internal fun PlayerRuntimeController.maybeAutoSwitchInternalPlayerOnStartupError
     rememberCurrentTrackPreferenceForEngineSwitch()
     Log.w(PlayerRuntimeController.TAG, "Startup playback error; auto-switching engine: $detailedError")
     startupEngineFailoverTriggered = true
+    engineSwitchedForUrl = currentStreamUrl
 
     val targetEngineLabel = targetEngineLabel(targetEngine)
     val switchMessage = context.getString(R.string.player_engine_switching_message, targetEngineLabel)
@@ -94,6 +97,7 @@ internal fun PlayerRuntimeController.switchToInternalPlayerEngine(
     )
 
     rememberCurrentTrackPreferenceForEngineSwitch()
+    engineSwitchedForUrl = currentStreamUrl
 
     if (currentPosition > 0L) {
         pendingResumeProgress = null
