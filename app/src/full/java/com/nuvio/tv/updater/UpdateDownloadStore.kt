@@ -7,6 +7,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,6 +29,14 @@ class UpdateDownloadStore @Inject constructor(
 
     // The banner and the background job can ask for the same download; the second one waits and reuses the file.
     private val downloadMutex = Mutex()
+
+    private val _progress = MutableStateFlow<Float?>(null)
+
+    /**
+     * Progress (0..1) of the download in flight, or null when none is running. It belongs to the download, not to
+     * whoever asked for it, so the banner can show the background job's download it is waiting on instead of sitting at 0.
+     */
+    val progress: StateFlow<Float?> = _progress.asStateFlow()
 
     fun destinationFor(update: AppUpdate): File {
         val safeName = update.assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -55,7 +66,19 @@ class UpdateDownloadStore @Inject constructor(
     ): Result<File> = downloadMutex.withLock {
         downloadedFileFor(update)?.let { return@withLock Result.success(it) }
         val destination = destinationFor(update)
-        apkDownloader.download(update.assetUrl, destination, onProgress)
+        var lastEmitted = -1f
+        _progress.value = 0f
+        apkDownloader.download(update.assetUrl, destination) { downloaded, total ->
+            // The release redirect can come without a Content-Length: fall back to the size the release lists.
+            val size = total?.takeIf { it > 0 } ?: update.assetSizeBytes?.takeIf { it > 0 }
+            val p = size?.let { (downloaded.toFloat() / it.toFloat()).coerceIn(0f, 1f) }
+            if (p != null && (p - lastEmitted >= 0.005f || p >= 1f)) { // about every 0.5%, not on every 8 KB read
+                lastEmitted = p
+                _progress.value = p
+            }
+            onProgress(downloaded, total)
+        }
+            .also { _progress.value = null }
             .onSuccess { file ->
                 updatesDir.listFiles()?.filter { it != file }?.forEach { it.delete() }
                 updatePreferences.setDownloadedUpdate(update.tag, file.absolutePath)
