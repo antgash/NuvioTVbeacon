@@ -1,12 +1,10 @@
-<div align="center">
+<p align="center"><img src="beacon-docs/header.png" alt="nuvio beacon — Nuvio for Android TV, built for beacon" width="100%" /></p>
 
-<img src="beacon-docs/icon.png" alt="Nuvio Beacon icon" width="160" />
+<div align="center">
 
 # Nuvio Beacon
 
 **A fork of [Nuvio TV](https://github.com/NuvioMedia/NuvioTV) built to work hand in hand with the beacon launcher.**
-
-<img src="beacon-docs/banner.png" alt="Nuvio Beacon banner" width="640" />
 
 </div>
 
