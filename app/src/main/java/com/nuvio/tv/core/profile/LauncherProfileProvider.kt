@@ -20,7 +20,7 @@ import java.io.FileNotFoundException
  * Read-only view of Nuvio's profiles for home-screen launchers, plus a `switch_profile` call.
  *
  * - `content://<applicationId>.launcher/profiles` — one row per profile: `_id`, `name`, `color`
- *   (`#RRGGBB`), `avatar_uri` (a `content://` image or null), `is_active`, `is_primary`, `has_pin`.
+ *   (`#RRGGBB`), `avatar_uri` (a `content://` image or null), `is_active`, `is_primary`, `has_pin`, `theme_color` (`#RRGGBB`, the accent of the profile's Nuvio theme).
  *   Observers are notified when the list or the active profile changes.
  * - `content://<applicationId>.launcher/avatar/<id>` — the avatar as a PNG.
  * - `call("switch_profile", "<id>", null)` — returns a Bundle with `result`: `ok`, `pin_required`,
@@ -42,7 +42,7 @@ class LauncherProfileProvider : ContentProvider() {
         const val RESULT = "result"
         private const val PROFILES = 1
         private const val AVATAR = 2
-        private val COLUMNS = arrayOf("_id", "name", "color", "avatar_uri", "is_active", "is_primary", "has_pin")
+        private val COLUMNS = arrayOf("_id", "name", "color", "avatar_uri", "is_active", "is_primary", "has_pin", "theme_color")
     }
 
     private lateinit var matcher: UriMatcher
@@ -83,7 +83,8 @@ class LauncherProfileProvider : ContentProvider() {
                 avatar,
                 if (profile.id == snapshot.activeId) 1 else 0,
                 if (profile.isPrimary) 1 else 0,
-                if (snapshot.pins[profile.id] == true) 1 else 0
+                if (snapshot.pins[profile.id] == true) 1 else 0,
+                runBlocking { bridge.themeAccentHex(profile.id) }
             ))
         }
         cursor.setNotificationUri(ctx.contentResolver, LauncherProfileBridge.profilesUri(ctx))
