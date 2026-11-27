@@ -78,6 +78,15 @@ class ThemeDataStore @Inject constructor(
         }
     }
 
+    /** One profile's saved theme choice (not necessarily the active profile). */
+    suspend fun selectionFor(profileId: Int): ThemeSelection {
+        val prefs = store(profileId).data.first()
+        return ThemeSelection(
+            theme = prefs[themeKey]?.let { name -> AppTheme.entries.firstOrNull { it.name == name } },
+            customColors = CustomThemeColors.decode(prefs[customThemeColorsKey])
+        )
+    }
+
     suspend fun setTheme(theme: AppTheme) {
         store().edit { prefs ->
             prefs[themeKey] = theme.name
