@@ -1098,7 +1098,8 @@ open class MainActivity : ComponentActivity() {
                                         contentId = launchContentId,
                                         contentName = launchName,
                                         returnToDetailOnBack = launchContentType.equals("series", ignoreCase = true),
-                                        returnToHomeOnBack = true
+                                        returnToHomeOnBack = true,
+                                        startFromBeginning = intent?.getBooleanExtra("startFromBeginning", false) == true
                                     )
                                 )
                             } else {
@@ -1121,7 +1122,9 @@ open class MainActivity : ComponentActivity() {
                         val contentType = intent.getStringExtra("contentType") ?: return@LaunchedEffect
                         val videoId = intent.getStringExtra("videoId")
                         val name = intent.getStringExtra("name")
-                        if (videoId != null && name != null) {
+                        if (intent.getStringExtra("launchMode") == "detail") {
+                            navController.navigate(Screen.Detail.createRoute(itemId = contentId, itemType = contentType))
+                        } else if (videoId != null && name != null) {
                             navController.navigate(
                                 Screen.Stream.createRoute(
                                     videoId = videoId,
@@ -1136,7 +1139,8 @@ open class MainActivity : ComponentActivity() {
                                     contentId = contentId,
                                     contentName = name,
                                     returnToDetailOnBack = contentType.equals("series", ignoreCase = true),
-                                    returnToHomeOnBack = true
+                                    returnToHomeOnBack = true,
+                                    startFromBeginning = intent.getBooleanExtra("startFromBeginning", false)
                                 )
                             )
                         } else {
@@ -1544,7 +1548,7 @@ open class MainActivity : ComponentActivity() {
     private fun captureLaunchIntent(intent: Intent?) {
         val contentId = intent?.getStringExtra("contentId") ?: return
         val launchMode = intent.getStringExtra("launchMode") ?: return
-        if (launchMode != "stream") return
+        if (launchMode != "stream" && launchMode != "detail") return // "detail": the launcher's "Go to details"
         pendingLaunchIntent.value = intent
     }
 
