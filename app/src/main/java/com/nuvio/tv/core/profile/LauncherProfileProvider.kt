@@ -39,6 +39,8 @@ class LauncherProfileProvider : ContentProvider() {
 
     companion object {
         const val METHOD_SWITCH = "switch_profile"
+        const val METHOD_CW_REMOVE = "cw_remove"
+        const val METHOD_CW_WATCHED = "cw_mark_watched"
         const val RESULT = "result"
         private const val PROFILES = 1
         private const val AVATAR = 2
@@ -101,6 +103,7 @@ class LauncherProfileProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == METHOD_CW_REMOVE || method == METHOD_CW_WATCHED) return continueWatchingAction(method, arg, extras)
         if (method != METHOD_SWITCH) return null
         val id = arg?.toIntOrNull()
         val result = if (id == null) {
@@ -111,6 +114,32 @@ class LauncherProfileProvider : ContentProvider() {
             } ?: LauncherProfileBridge.SwitchResult.FAILED
         }
         return Bundle().apply { putString(RESULT, result.code) }
+    }
+
+    /** Long-press actions on a Continue Watching item (`arg` is the content id; the rest is in `extras`). */
+    private fun continueWatchingAction(method: String, arg: String?, extras: Bundle?): Bundle {
+        val contentId = arg?.takeIf { it.isNotBlank() }
+        val ok = if (contentId == null || extras == null) false else runBlocking {
+            withTimeoutOrNull(15_000) {
+                val bridge = entryPoint.launcherProfileBridge()
+                val season = extras.getInt("season", -1).takeIf { it >= 0 }
+                val episode = extras.getInt("episode", -1).takeIf { it >= 0 }
+                if (method == METHOD_CW_REMOVE) {
+                    bridge.removeContinueWatching(contentId, season, episode, extras.getBoolean("next_up", false))
+                } else {
+                    bridge.markContinueWatchingWatched(
+                        contentId = contentId,
+                        contentType = extras.getString("content_type") ?: "movie",
+                        name = extras.getString("name") ?: "",
+                        videoId = extras.getString("video_id") ?: contentId,
+                        season = season, episode = episode,
+                        episodeTitle = extras.getString("episode_title"),
+                        poster = extras.getString("poster"), backdrop = extras.getString("backdrop"), logo = extras.getString("logo")
+                    )
+                }
+            }
+        } ?: false
+        return Bundle().apply { putString(RESULT, if (ok) "ok" else "failed") }
     }
 
     override fun getType(uri: Uri): String? = when (matcher.match(uri)) {
