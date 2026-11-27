@@ -610,6 +610,12 @@ class PlayerRuntimeController(
     internal var streamReuseLastLinkEnabled: Boolean = false
     internal var autoSwitchInternalPlayerOnErrorEnabled: Boolean = false
     internal var startupEngineFailoverTriggered: Boolean = false
+    /** Nuvio Beacon: the stream URL the other engine was already tried on (auto or manual switch). */
+    internal var engineSwitchedForUrl: String? = null
+    /** Nuvio Beacon: streams tried by "next stream" for the current title, and how many. */
+    internal var beaconNextStreamVideo: String? = null
+    internal var beaconNextStreamAttempts: Int = 0
+    internal val beaconNextStreamTried = mutableSetOf<String>()
     internal var runtimeInternalPlayerEngineOverride: InternalPlayerEngine? = null
     internal var resolvedAutoPlayerEngine: InternalPlayerEngine? = null
     internal var currentInternalPlayerEngine: InternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
