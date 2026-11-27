@@ -72,6 +72,12 @@ class LauncherProfileBridge @Inject constructor(
         /** Intent extra on MainActivity: show the profile picker (used for PIN-protected profiles). */
         const val EXTRA_SHOW_PROFILES = "com.nuvio.tv.extra.SHOW_PROFILES"
 
+        /**
+         * Intent extra on anything a launcher opens in Nuvio (a title, Continue watching): go straight into the
+         * profile that is already active instead of asking who's watching. Ignored for PIN-protected profiles.
+         */
+        const val EXTRA_USE_ACTIVE_PROFILE = "com.nuvio.tv.extra.USE_ACTIVE_PROFILE"
+
         fun authority(context: Context) = "${context.packageName}.launcher"
         fun profilesUri(context: Context): Uri = Uri.parse("content://${authority(context)}/profiles")
         fun avatarUri(context: Context, profileId: Int, version: String): Uri =
@@ -181,6 +187,22 @@ class LauncherProfileBridge @Inject constructor(
                 .collect {
                     runCatching { context.contentResolver.notifyChange(profilesUri(context), null) }
                 }
+        }
+    }
+
+    /**
+     * A launcher opened something and wants the active profile used: treat it as the launcher's choice (so the
+     * picker is skipped), unless that profile has a PIN. Lock states are checked as for a switch (fails closed).
+     */
+    fun adoptActiveProfile() {
+        scope.launch {
+            runCatching {
+                val id = profileDataStore.activeProfileId.first()
+                if (profileDataStore.profilesList.first().none { it.id == id }) return@runCatching
+                if (pinRequired(id)) return@runCatching
+                prefs.edit().putInt(KEY_LAUNCHER_PROFILE, id).apply()
+                _launcherProfileId.value = id
+            }
         }
     }
 
