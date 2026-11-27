@@ -92,7 +92,7 @@ internal fun UpdateBanner(
     // on-accent text is unreadable on the banner until the fill reaches it. Tint instead, as White always did.
     val lightAccent = NuvioTheme.colors.OnSecondary.luminance() < 0.5f
     val progressBrush = ThemeColors.getColorPalette(NuvioTheme.currentTheme).accentBrush()
-    val progressAlpha = if (lightAccent) 0.18f else 1f
+    val progressAlpha = if (lightAccent) 0.30f else 1f
     val dividerColor = NuvioTheme.colors.Border
     var bannerHasFocus by remember { mutableStateOf(false) }
     val subtitle = when {
@@ -128,6 +128,14 @@ internal fun UpdateBanner(
                         brush = progressBrush,
                         alpha = progressAlpha,
                         size = Size(width = size.width * progress, height = size.height)
+                    )
+                }
+                if (progress > 0f && lightAccent) {
+                    // A light accent only tints the fill (see above), which is easy to miss: add a solid line along the bottom.
+                    drawRect(
+                        brush = progressBrush,
+                        size = Size(width = size.width * progress, height = 4.dp.toPx()),
+                        topLeft = Offset(0f, size.height - 4.dp.toPx())
                     )
                 }
                 drawRect(
