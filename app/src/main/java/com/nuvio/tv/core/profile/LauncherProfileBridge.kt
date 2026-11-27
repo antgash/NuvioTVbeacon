@@ -26,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +59,7 @@ class LauncherProfileBridge @Inject constructor(
     private val authManager: AuthManager,
     private val avatarRepository: AvatarRepository,
     private val memberAccessRepository: MemberAccessRepository,
+    private val themeDataStore: com.nuvio.tv.data.local.ThemeDataStore,
     private val channelSyncService: dagger.Lazy<AndroidTvChannelSyncService>
 ) {
     companion object {
@@ -95,7 +97,34 @@ class LauncherProfileBridge @Inject constructor(
     /** True when a launcher asked Nuvio to show its profile picker; MainActivity consumes it. */
     val showPickerRequested: StateFlow<Boolean> = _showPickerRequested.asStateFlow()
 
+    /**
+     * The accent colour of a profile's Nuvio theme (what Nuvio uses for highlights), as "#RRGGBB", or null when it can't be read.
+     * Resolved the same way Nuvio does, so a theme the account hasn't unlocked shows as White, as it does in Nuvio.
+     */
+    suspend fun themeAccentHex(profileId: Int): String? = try {
+        val access = memberAccessRepository.access.value
+        val selection = themeDataStore.selectionFor(profileId)
+        val theme = com.nuvio.tv.domain.model.resolveAppTheme(selection.theme, access.entitlements)
+        val custom = com.nuvio.tv.domain.model.resolveCustomThemeColors(selection.customColors, access.tier)
+        val argb = com.nuvio.tv.ui.theme.ThemeColors.getColorPalette(theme, custom).secondary.toArgb()
+        String.format("#%06X", argb and 0xFFFFFF)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "themeAccentHex", e)
+        null
+    }
+
     fun start() {
+        // The launcher follows the active profile's theme colour, so tell it when that changes.
+        scope.launch {
+            combine(themeDataStore.themeSelection, memberAccessRepository.access) { s, a -> s to a.entitlements }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    runCatching { context.contentResolver.notifyChange(profilesUri(context), null) }
+                }
+        }
         scope.launch {
             combine(
                 profileManager.profiles,
