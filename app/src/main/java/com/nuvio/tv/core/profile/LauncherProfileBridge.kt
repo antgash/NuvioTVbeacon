@@ -60,6 +60,8 @@ class LauncherProfileBridge @Inject constructor(
     private val avatarRepository: AvatarRepository,
     private val memberAccessRepository: MemberAccessRepository,
     private val themeDataStore: com.nuvio.tv.data.local.ThemeDataStore,
+    private val watchProgressRepository: com.nuvio.tv.domain.repository.WatchProgressRepository,
+    private val traktSettingsDataStore: com.nuvio.tv.data.local.TraktSettingsDataStore,
     private val channelSyncService: dagger.Lazy<AndroidTvChannelSyncService>
 ) {
     companion object {
@@ -113,6 +115,46 @@ class LauncherProfileBridge @Inject constructor(
     } catch (e: Exception) {
         Log.w(TAG, "themeAccentHex", e)
         null
+    }
+
+    /**
+     * Continue Watching actions for the launcher's long-press menu, the same ones Nuvio's own row offers.
+     * [nextUp] marks a "next episode" card, which is dismissed rather than having progress removed.
+     */
+    suspend fun removeContinueWatching(contentId: String, season: Int?, episode: Int?, nextUp: Boolean): Boolean = try {
+        if (nextUp) {
+            traktSettingsDataStore.addDismissedNextUpKey(contentId.trim())
+        } else {
+            watchProgressRepository.removeProgress(contentId = contentId, season = null, episode = null)
+        }
+        runCatching { channelSyncService.get().reconcileFromCache() }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "removeContinueWatching", e)
+        false
+    }
+
+    suspend fun markContinueWatchingWatched(
+        contentId: String, contentType: String, name: String, videoId: String,
+        season: Int?, episode: Int?, episodeTitle: String?, poster: String?, backdrop: String?, logo: String?
+    ): Boolean = try {
+        watchProgressRepository.markAsCompleted(
+            com.nuvio.tv.domain.model.WatchProgress(
+                contentId = contentId, contentType = contentType, name = name,
+                poster = poster, backdrop = backdrop, logo = logo, videoId = videoId,
+                season = season, episode = episode, episodeTitle = episodeTitle,
+                position = 1L, duration = 1L, lastWatched = System.currentTimeMillis(), progressPercent = 100f
+            )
+        )
+        runCatching { channelSyncService.get().reconcileFromCache() }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "markContinueWatchingWatched", e)
+        false
     }
 
     fun start() {
