@@ -1361,6 +1361,9 @@ open class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(com.nuvio.tv.core.profile.LauncherProfileBridge.EXTRA_SHOW_PROFILES, false) == true) {
             intent.removeExtra(com.nuvio.tv.core.profile.LauncherProfileBridge.EXTRA_SHOW_PROFILES)
             launcherProfileBridge.requestShowPicker()
+        } else if (intent?.getBooleanExtra(com.nuvio.tv.core.profile.LauncherProfileBridge.EXTRA_USE_ACTIVE_PROFILE, false) == true) {
+            intent.removeExtra(com.nuvio.tv.core.profile.LauncherProfileBridge.EXTRA_USE_ACTIVE_PROFILE)
+            launcherProfileBridge.adoptActiveProfile()
         }
     }
 
