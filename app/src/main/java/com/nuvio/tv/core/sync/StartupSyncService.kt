@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -185,6 +186,20 @@ class StartupSyncService @Inject constructor(
             delayMs = FOREGROUND_ACTIVITY_PULL_DELAY_MS,
             minIntervalMs = FOREGROUND_ACTIVITY_PULL_MIN_INTERVAL_MS
         )
+    }
+
+    /**
+     * beacon: pulls the active profile's watch state now and waits for it, so the launcher's Continue
+     * Watching can be rebuilt without Nuvio's UI. Waits for a pull that is already running first.
+     */
+    suspend fun pullWatchStateNow(): Boolean {
+        withTimeoutOrNull(10_000L) { authManager.authState.first { it !is AuthState.Loading } }
+        if (authManager.authState.value !is AuthState.FullAccount) return false
+        // A cold start schedules its own startup pull as soon as the account is known.
+        delay(300L)
+        startupPullJob?.takeIf { it.isActive }?.join()
+        activityPullJob?.takeIf { it.isActive }?.join()
+        return pullPeriodicWatchState()
     }
 
     private val _manualAddonRefreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
