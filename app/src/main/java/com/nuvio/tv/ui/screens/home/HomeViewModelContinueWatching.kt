@@ -180,7 +180,7 @@ internal data class CwVideoSummary(
     val rating: Double? = null
 )
 
-private fun Meta.toCwSummary(): CwMetaSummary = CwMetaSummary(
+internal fun Meta.toCwSummary(): CwMetaSummary = CwMetaSummary(
     id = id,
     name = name,
     poster = poster,
@@ -1333,6 +1333,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
             }
         }
     }
+    // beacon: lets the launcher refresh know the in-app Continue Watching pipeline is running.
+    com.nuvio.tv.core.sync.androidtv.LauncherContinueWatchingRefresher.trackHomePipeline(cwPipelineJob)
 }
 
 private fun deduplicateInProgress(items: List<WatchProgress>): List<WatchProgress> {

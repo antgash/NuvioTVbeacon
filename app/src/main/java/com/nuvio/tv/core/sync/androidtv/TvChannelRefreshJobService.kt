@@ -40,6 +40,7 @@ class TvChannelRefreshJobService : JobService() {
     interface TvChannelJobEntryPoint {
         fun channelSyncService(): AndroidTvChannelSyncService
         fun channelManager(): AndroidTvChannelManager
+        fun launcherRefresher(): LauncherContinueWatchingRefresher
     }
 
     private var jobScope: CoroutineScope? = null
@@ -64,6 +65,9 @@ class TvChannelRefreshJobService : JobService() {
                 // in the foreground recently.
                 syncService.reconcileFromCache()
                 Log.d(TAG, "Background job: reconciled from CW cache")
+                // beacon: then fetch fresh progress (it may have changed on another device) and
+                // republish, so the launcher is current without opening Nuvio.
+                entryPoint.launcherRefresher().refreshNow(reason = "job")
             } catch (e: Exception) {
                 Log.w(TAG, "Background job reconcile failed", e)
             } finally {
