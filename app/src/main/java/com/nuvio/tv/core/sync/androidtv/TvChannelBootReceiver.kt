@@ -9,6 +9,7 @@ class TvChannelBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,   // beacon: refresh right after an update too
             TvContractCompat.ACTION_INITIALIZE_PROGRAMS -> {
                 TvChannelRefreshJobService.scheduleImmediate(context)
             }
