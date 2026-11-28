@@ -27,6 +27,10 @@ import java.io.FileNotFoundException
  *   `not_found` or `failed`. PIN-protected profiles always return `pin_required`; open MainActivity
  *   with [LauncherProfileBridge.EXTRA_SHOW_PROFILES] so the PIN is entered in Nuvio.
  *
+ * - `call("cw_refresh", null, null)` — asks for the home screen's Continue Watching to be brought up to
+ *   date in the background (fresh progress for the active profile, then the row republished). Returns at
+ *   once with `result` `ok`, or `recent` when one ran in the last few minutes (pass extra `force` to skip that).
+ *
  * Only names, colours and avatars are exposed: no account details, tokens or watch data.
  */
 class LauncherProfileProvider : ContentProvider() {
@@ -41,6 +45,7 @@ class LauncherProfileProvider : ContentProvider() {
         const val METHOD_SWITCH = "switch_profile"
         const val METHOD_CW_REMOVE = "cw_remove"
         const val METHOD_CW_WATCHED = "cw_mark_watched"
+        const val METHOD_CW_REFRESH = "cw_refresh"
         const val RESULT = "result"
         private const val PROFILES = 1
         private const val AVATAR = 2
@@ -103,6 +108,14 @@ class LauncherProfileProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == METHOD_CW_REFRESH) {
+            val start = com.nuvio.tv.core.sync.androidtv.LauncherContinueWatchingRefresher
+                .shouldRefresh(force = extras?.getBoolean("force", false) == true)
+            if (start) {
+                com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.scheduleImmediate(requireNotNull(context))
+            }
+            return Bundle().apply { putString(RESULT, if (start) "ok" else "recent") }
+        }
         if (method == METHOD_CW_REMOVE || method == METHOD_CW_WATCHED) return continueWatchingAction(method, arg, extras)
         if (method != METHOD_SWITCH) return null
         val id = arg?.toIntOrNull()
