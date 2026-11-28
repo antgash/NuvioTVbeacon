@@ -39,6 +39,8 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -234,6 +236,20 @@ fun CompanyLogosSection(
 private fun companyWindowId(company: MetaCompany): String =
     "${company.tmdbId ?: company.name}:${company.name}"
 
+/** Logo cards are dark; TMDB logos are mostly dark artwork, so each is shown as light greyscale (brightness flipped). */
+private val LogoCard = Color(0xFF1C1F26)
+private val LogoCardFocused = Color(0xFF2A2F3A)
+private val InvertedLogo = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            -0.2126f, -0.7152f, -0.0722f, 0f, 255f,
+            -0.2126f, -0.7152f, -0.0722f, 0f, 255f,
+            -0.2126f, -0.7152f, -0.0722f, 0f, 255f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)
+
 private fun companyLazyKey(title: String, index: Int, company: MetaCompany): String =
     "$title-$index-${company.name}-${company.logo.orEmpty()}"
 
@@ -288,8 +304,8 @@ private fun CompanyLogoCard(
             },
         shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.sm)),
         colors = CardDefaults.colors(
-            containerColor = Color.White,
-            focusedContainerColor = Color.White
+            containerColor = LogoCard,
+            focusedContainerColor = LogoCardFocused
         ),
         border = CardDefaults.border(
             focusedBorder = Border(
@@ -303,8 +319,7 @@ private fun CompanyLogoCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(NuvioTheme.spacing.huge)
-                .clip(RoundedCornerShape(NuvioTheme.radii.sm))
-                .background(Color.White),
+                .clip(RoundedCornerShape(NuvioTheme.radii.sm)),
         contentAlignment = Alignment.Center
         ) {
             if (logoModel != null && !logoLoadFailed) {
@@ -312,6 +327,7 @@ private fun CompanyLogoCard(
                     model = logoModel,
                     contentDescription = company.name,
                     onError = { logoLoadFailed = true },
+                    colorFilter = InvertedLogo,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
