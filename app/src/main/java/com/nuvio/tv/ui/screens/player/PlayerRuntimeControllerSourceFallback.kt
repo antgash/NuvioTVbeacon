@@ -4,6 +4,7 @@ import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.domain.model.Stream
 import kotlinx.coroutines.delay
@@ -211,6 +212,17 @@ internal fun PlayerRuntimeController.tryBeaconNextStream(errorMessage: String): 
     val beyondDevice = errorMessage.contains("EXCEEDS_CAPABILITIES", ignoreCase = true)
     val otherEngineTried = engineSwitchedForUrl == failedUrl
     val alreadyMovingOn = beaconNextStreamAttempts > 0
+    // The device's decoder can't play this video, but mpv can decode it in software: try mpv on it first, even with
+    // "switch player on error" off, unless the picture is too big for software decoding (4K, 8K), where the next
+    // stream is the better bet.
+    val decoderFailure = beyondDevice || errorMessage.contains("ERROR_CODE_DECOD", ignoreCase = true)
+    if (decoderFailure && !otherEngineTried && currentInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER &&
+        !tooBigForSoftwareDecoding(errorMessage) &&
+        maybeAutoSwitchInternalPlayerOnStartupError(errorMessage, allowEngineFailover = true, force = true)
+    ) {
+        Log.i(PlayerRuntimeController.TAG, "Decoder can't play this stream, trying it in mpv: ${errorMessage.take(80)}")
+        return true
+    }
     if (!beyondDevice && !otherEngineTried && !alreadyMovingOn) return false
     if (beaconNextStreamAttempts >= BEACON_NEXT_STREAM_MAX) return false
     beaconNextStreamTried += "url:$failedUrl"
@@ -253,9 +265,14 @@ internal fun PlayerRuntimeController.tryBeaconNextStream(errorMessage: String): 
             beaconNextStreamTried += "url:$currentStreamUrl"
             return@launch
         }
+        cancelNextEpisodeAutoPlayOnFatalError()
+        // No other stream to move on to: still offer the other player, which is all that's left to try.
+        val canStillTryMpv = currentInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER &&
+            engineSwitchedForUrl != currentStreamUrl
         _uiState.update {
             it.copy(
                 error = errorMessage,
+                showSwitchToMpvErrorAction = canStillTryMpv,
                 isBuffering = false,
                 showLoadingOverlay = false,
                 showPauseOverlay = false
@@ -263,4 +280,14 @@ internal fun PlayerRuntimeController.tryBeaconNextStream(errorMessage: String): 
         }
     }
     return true
+}
+
+private val VIDEO_SIZE_IN_FORMAT = Regex("""\[(\d{3,5}), (\d{3,5}),""")
+
+/** Whether the video in a decoder error is bigger than 1080p, too much for mpv's software decoding on a TV box. */
+private fun tooBigForSoftwareDecoding(errorMessage: String): Boolean {
+    val size = VIDEO_SIZE_IN_FORMAT.find(errorMessage) ?: return false
+    val width = size.groupValues[1].toIntOrNull() ?: return false
+    val height = size.groupValues[2].toIntOrNull() ?: return false
+    return width.toLong() * height > 1920L * 1088L
 }
