@@ -18,6 +18,8 @@ Nuvio Beacon is a free, open-source media app for Android TV. It is a fork of [N
 - **Add-ons and streaming sources you install**: the app asks them for catalogues and streams for the titles you browse and play. What they do with that request is up to the add-on's operator.
 - **Updates**: the app checks this GitHub repository for new versions.
 
+Nuvio Beacon uses Trakt but is not endorsed or certified by Trakt.
+
 ## What the app does not do
 
 - No ads, no analytics and no tracking.

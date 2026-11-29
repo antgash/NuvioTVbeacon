@@ -73,3 +73,5 @@ Choose an icon and banner in Nuvio Beacon's settings under **Choose App Icon & B
 ## Credits and licence
 
 Nuvio TV is by the [NuvioMedia](https://github.com/NuvioMedia/NuvioTV) team, and this fork keeps its GPL-3.0 licence (see `LICENSE`). Nuvio Beacon is an unofficial fork and isn't affiliated with the Nuvio project.
+
+Nuvio Beacon uses Trakt but is not endorsed or certified by Trakt.
