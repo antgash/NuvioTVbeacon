@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.beacon.beaconHeroShade
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -494,15 +495,15 @@ internal fun HeroCarouselBackdrop(
                 colorStops = if (fullPage) {
                     arrayOf(
                         0.0f to Color.Transparent,
-                        0.4222f to bgColor.copy(alpha = 0.32f),
-                        0.7778f to bgColor.copy(alpha = 0.62f),
-                        1.0f to bgColor.copy(alpha = 0.78f)
+                        0.4222f to bgColor.copy(alpha = beaconHeroShade(0.32f)),
+                        0.7778f to bgColor.copy(alpha = beaconHeroShade(0.62f)),
+                        1.0f to bgColor.copy(alpha = beaconHeroShade(0.78f))
                     )
                 } else {
                     arrayOf(
                         0.0f to Color.Transparent,
-                        0.4286f to bgColor.copy(alpha = 0.5f),
-                        0.7143f to bgColor.copy(alpha = 0.85f),
+                        0.4286f to bgColor.copy(alpha = beaconHeroShade(0.5f)),
+                        0.7143f to bgColor.copy(alpha = beaconHeroShade(0.85f)),
                         1.0f to bgColor
                     )
                 },
@@ -512,18 +513,18 @@ internal fun HeroCarouselBackdrop(
             val leftGradient = Brush.horizontalGradient(
                 colorStops = if (fullPage) {
                     arrayOf(
-                        0.0f to bgColor.copy(alpha = 0.98f),
-                        0.2424f to bgColor.copy(alpha = 0.88f),
-                        0.5152f to bgColor.copy(alpha = 0.56f),
-                        0.7879f to bgColor.copy(alpha = 0.20f),
+                        0.0f to bgColor.copy(alpha = beaconHeroShade(0.98f)),
+                        0.2424f to bgColor.copy(alpha = beaconHeroShade(0.88f)),
+                        0.5152f to bgColor.copy(alpha = beaconHeroShade(0.56f)),
+                        0.7879f to bgColor.copy(alpha = beaconHeroShade(0.20f)),
                         1.0f to Color.Transparent
                     )
                 } else {
                     arrayOf(
-                        0.0f to bgColor.copy(alpha = 0.98f),
-                        0.2222f to bgColor.copy(alpha = 0.88f),
-                        0.4722f to bgColor.copy(alpha = 0.56f),
-                        0.7778f to bgColor.copy(alpha = 0.20f),
+                        0.0f to bgColor.copy(alpha = beaconHeroShade(0.98f)),
+                        0.2222f to bgColor.copy(alpha = beaconHeroShade(0.88f)),
+                        0.4722f to bgColor.copy(alpha = beaconHeroShade(0.56f)),
+                        0.7778f to bgColor.copy(alpha = beaconHeroShade(0.20f)),
                         1.0f to Color.Transparent
                     )
                 },
