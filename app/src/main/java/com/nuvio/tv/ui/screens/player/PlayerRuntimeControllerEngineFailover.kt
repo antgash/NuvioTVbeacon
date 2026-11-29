@@ -10,10 +10,12 @@ import kotlinx.coroutines.launch
 
 internal fun PlayerRuntimeController.maybeAutoSwitchInternalPlayerOnStartupError(
     detailedError: String,
-    allowEngineFailover: Boolean
+    allowEngineFailover: Boolean,
+    // Nuvio Beacon: a decoder failure switches engine even with "switch player on error" turned off.
+    force: Boolean = false
 ): Boolean {
     if (!allowEngineFailover) return false
-    if (!autoSwitchInternalPlayerOnErrorEnabled) return false
+    if (!autoSwitchInternalPlayerOnErrorEnabled && !force) return false
     if (startupEngineFailoverTriggered) return false
     if (!isStartupPhaseForEngineFailover()) return false
 
