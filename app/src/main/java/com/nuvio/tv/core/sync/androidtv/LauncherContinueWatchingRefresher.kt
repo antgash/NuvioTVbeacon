@@ -87,7 +87,9 @@ class LauncherContinueWatchingRefresher @Inject constructor(
     private val mutex = Mutex()
 
     suspend fun refreshNow(reason: String, force: Boolean = false) {
-        if (mutex.isLocked) return   // one is already on its way
+        // One already on its way answers an ordinary request; a forced one (the TV just woke) waits
+        // for it and then runs, since the one running may have skipped the trackers' checks.
+        if (!force && mutex.isLocked) return
         mutex.withLock {
             try {
                 refresh(reason, force)
