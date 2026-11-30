@@ -55,7 +55,11 @@ class TvRecommendationManager @Inject constructor(
         val poster: String?,
         val backdrop: String?,
         val season: Int?,
-        val episode: Int?
+        val episode: Int?,
+        // beacon: when it was last watched and how far, so progress from another device (often a
+        // percent only, with no position) still moves the title to the front of Watch Next.
+        val lastWatched: Long = 0L,
+        val progressPercent: Float? = null
     )
 
     companion object {
@@ -113,7 +117,9 @@ class TvRecommendationManager @Inject constructor(
                             poster = p.poster,
                             backdrop = p.backdrop,
                             season = p.season,
-                            episode = p.episode
+                            episode = p.episode,
+                            lastWatched = p.lastWatched,
+                            progressPercent = p.progressPercent
                         )
                         val oldFingerprint = syncedFingerprints[id]
                         if (oldFingerprint != null &&
@@ -123,6 +129,8 @@ class TvRecommendationManager @Inject constructor(
                             oldFingerprint.season == newFingerprint.season &&
                             oldFingerprint.episode == newFingerprint.episode &&
                             oldFingerprint.duration == newFingerprint.duration &&
+                            oldFingerprint.lastWatched == newFingerprint.lastWatched &&
+                            oldFingerprint.progressPercent == newFingerprint.progressPercent &&
                             abs(oldFingerprint.position - newFingerprint.position) < 2_000L
                         ) {
                             // No meaningful change: skip database update to prevent waking up launcher
@@ -176,7 +184,9 @@ class TvRecommendationManager @Inject constructor(
                     poster = decorated.poster,
                     backdrop = decorated.backdrop,
                     season = decorated.season,
-                    episode = decorated.episode
+                    episode = decorated.episode,
+                    lastWatched = decorated.lastWatched,
+                    progressPercent = decorated.progressPercent
                 )
                 val oldFingerprint = syncedFingerprints[id]
                 if (oldFingerprint != null &&
@@ -186,6 +196,8 @@ class TvRecommendationManager @Inject constructor(
                     oldFingerprint.season == newFingerprint.season &&
                     oldFingerprint.episode == newFingerprint.episode &&
                     oldFingerprint.duration == newFingerprint.duration &&
+                    oldFingerprint.lastWatched == newFingerprint.lastWatched &&
+                    oldFingerprint.progressPercent == newFingerprint.progressPercent &&
                     abs(oldFingerprint.position - newFingerprint.position) < 2_000L
                 ) {
                     return@withContext
