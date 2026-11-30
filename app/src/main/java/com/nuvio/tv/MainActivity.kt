@@ -420,6 +420,8 @@ open class MainActivity : ComponentActivity() {
         val launchEpisodeTitle = intent?.getStringExtra("episodeTitle")
         captureDeepLinkIntent(intent)
         captureLauncherProfileIntent(intent)
+        // The launcher opened one of the profile's collection folders (launchMode "folder").
+        if (isFreshLaunch && intent?.getStringExtra("launchMode") == "folder") captureLaunchIntent(intent)
 
         setContent {
             var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
@@ -1061,6 +1063,14 @@ open class MainActivity : ComponentActivity() {
                         val intent = pendingLaunch ?: return@LaunchedEffect
                         if (!layoutChosen) return@LaunchedEffect
                         pendingLaunchIntent.value = null
+                        if (intent.getStringExtra("launchMode") == "folder") {
+                            val collectionId = intent.getStringExtra("collectionId") ?: return@LaunchedEffect
+                            val folderId = intent.getStringExtra("folderId") ?: return@LaunchedEffect
+                            navController.navigate(Screen.FolderDetail.createRoute(collectionId, folderId)) {
+                                launchSingleTop = true
+                            }
+                            return@LaunchedEffect
+                        }
                         val contentId = intent.getStringExtra("contentId") ?: return@LaunchedEffect
                         val contentType = intent.getStringExtra("contentType") ?: return@LaunchedEffect
                         val videoId = intent.getStringExtra("videoId")
@@ -1465,6 +1475,12 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun captureLaunchIntent(intent: Intent?) {
+        if (intent?.getStringExtra("launchMode") == "folder") {
+            if (!intent.getStringExtra("collectionId").isNullOrBlank() && !intent.getStringExtra("folderId").isNullOrBlank()) {
+                pendingLaunchIntent.value = intent
+            }
+            return
+        }
         val contentId = intent?.getStringExtra("contentId") ?: return
         val launchMode = intent.getStringExtra("launchMode") ?: return
         if (launchMode != "stream" && launchMode != "detail") return // "detail": the launcher's "Go to details"
