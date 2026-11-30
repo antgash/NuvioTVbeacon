@@ -53,7 +53,8 @@ class LauncherContinueWatchingRefresher @Inject constructor(
     private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     private val metaRepository: MetaRepository,
     private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
-    private val channelSyncService: Lazy<AndroidTvChannelSyncService>
+    private val channelSyncService: Lazy<AndroidTvChannelSyncService>,
+    private val traktProgress: com.nuvio.tv.data.repository.TraktProgressService
 ) {
     companion object {
         private const val TAG = "LauncherCwRefresh"
@@ -86,7 +87,9 @@ class LauncherContinueWatchingRefresher @Inject constructor(
     private val mutex = Mutex()
 
     suspend fun refreshNow(reason: String, force: Boolean = false) {
-        if (mutex.isLocked) return   // one is already on its way
+        // One already on its way answers an ordinary request; a forced one (the TV just woke) waits
+        // for it and then runs, since the one running may have skipped the trackers' checks.
+        if (!force && mutex.isLocked) return
         mutex.withLock {
             try {
                 refresh(reason, force)
@@ -98,6 +101,11 @@ class LauncherContinueWatchingRefresher @Inject constructor(
         }
     }
 
+    private suspend fun traktSourced(profileId: Int): Boolean = runCatching {
+        traktSettingsDataStore.getWatchProgressSource(profileId) ==
+            com.nuvio.tv.data.local.WatchProgressSource.TRAKT
+    }.getOrDefault(false)
+
     private suspend fun refresh(reason: String, force: Boolean) {
         withTimeoutOrNull(5_000L) { profileManager.activeProfileReady.first { it } } ?: return
         val profileId = profileManager.activeProfileId.value
@@ -108,7 +116,14 @@ class LauncherContinueWatchingRefresher @Inject constructor(
         // Forced (beacon saw the TV wake): ask the trackers afresh, past MDBList's and Simkl's
         // 15-minute wait for automatic checks, so progress from another TV shows straight away.
         val intent = if (force) TrackingRefreshIntent.USER_INITIATED else TrackingRefreshIntent.AUTOMATIC
+        // Trakt's refresh only signals its poll loop and returns before anything is fetched, so wait
+        // for that fetch to finish; otherwise the row is rebuilt from the progress it had before.
+        val traktDoneBefore = traktProgress.refreshesDone.value
         runCatching { trackingRefresh.refreshConnected(intent) }
+        if (traktSourced(profileId)) {
+            val done = withTimeoutOrNull(15_000L) { traktProgress.refreshesDone.first { it > traktDoneBefore } }
+            Log.d(TAG, "Trakt fetch ${if (done != null) "finished" else "still running after 15s"}")
+        }
         val loaded = withTimeoutOrNull(20_000L) {
             watchProgressRepository.observeRemoteProgressLoaded().first { it }
         } ?: false
