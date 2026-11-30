@@ -180,6 +180,7 @@ class AndroidTvChannelManager @Inject constructor(
                     oldFingerprint.season == newFingerprint.season &&
                     oldFingerprint.episode == newFingerprint.episode &&
                     oldFingerprint.duration == newFingerprint.duration &&
+                    oldFingerprint.lastEngagementTime == newFingerprint.lastEngagementTime &&
                     abs((oldFingerprint.position ?: 0) - (newFingerprint.position ?: 0)) < 2_000
                 ) {
                     // Item already in sync, skip database update to prevent waking up launcher
