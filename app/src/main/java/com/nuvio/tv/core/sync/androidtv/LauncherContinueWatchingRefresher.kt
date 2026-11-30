@@ -85,11 +85,11 @@ class LauncherContinueWatchingRefresher @Inject constructor(
 
     private val mutex = Mutex()
 
-    suspend fun refreshNow(reason: String) {
+    suspend fun refreshNow(reason: String, force: Boolean = false) {
         if (mutex.isLocked) return   // one is already on its way
         mutex.withLock {
             try {
-                refresh(reason)
+                refresh(reason, force)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -98,14 +98,17 @@ class LauncherContinueWatchingRefresher @Inject constructor(
         }
     }
 
-    private suspend fun refresh(reason: String) {
+    private suspend fun refresh(reason: String, force: Boolean) {
         withTimeoutOrNull(5_000L) { profileManager.activeProfileReady.first { it } } ?: return
         val profileId = profileManager.activeProfileId.value
         Log.d(TAG, "Refreshing launcher Continue Watching for profile $profileId ($reason)")
 
         // 1. Fresh progress from wherever this profile keeps it.
         val pulled = runCatching { startupSyncService.pullWatchStateNow() }.getOrDefault(false)
-        runCatching { trackingRefresh.refreshConnected(TrackingRefreshIntent.AUTOMATIC) }
+        // Forced (beacon saw the TV wake): ask the trackers afresh, past MDBList's and Simkl's
+        // 15-minute wait for automatic checks, so progress from another TV shows straight away.
+        val intent = if (force) TrackingRefreshIntent.USER_INITIATED else TrackingRefreshIntent.AUTOMATIC
+        runCatching { trackingRefresh.refreshConnected(intent) }
         val loaded = withTimeoutOrNull(20_000L) {
             watchProgressRepository.observeRemoteProgressLoaded().first { it }
         } ?: false
