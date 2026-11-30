@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 private const val TAG = "TvChannelSync"
 private const val JOB_ID_PERIODIC = 10_010
 private const val JOB_ID_IMMEDIATE = 10_011
+private const val EXTRA_FORCE = "force"
 
 /**
  * Background job that keeps the Continue Watching preview channel in sync when the app
@@ -67,7 +68,8 @@ class TvChannelRefreshJobService : JobService() {
                 Log.d(TAG, "Background job: reconciled from CW cache")
                 // beacon: then fetch fresh progress (it may have changed on another device) and
                 // republish, so the launcher is current without opening Nuvio.
-                entryPoint.launcherRefresher().refreshNow(reason = "job")
+                val force = params.extras.getBoolean(EXTRA_FORCE, false)
+                entryPoint.launcherRefresher().refreshNow(reason = if (force) "job, forced" else "job", force = force)
             } catch (e: Exception) {
                 Log.w(TAG, "Background job reconcile failed", e)
             } finally {
@@ -88,7 +90,8 @@ class TvChannelRefreshJobService : JobService() {
             scheduler.cancel(JOB_ID_PERIODIC)
         }
 
-        fun scheduleImmediate(context: Context) {
+        /** [force]: beacon saw the TV wake, so the trackers are asked afresh (no 15-minute wait). */
+        fun scheduleImmediate(context: Context, force: Boolean = false) {
             val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
             val job = JobInfo.Builder(
                 JOB_ID_IMMEDIATE,
@@ -96,6 +99,7 @@ class TvChannelRefreshJobService : JobService() {
             )
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setOverrideDeadline(5_000)
+                .setExtras(android.os.PersistableBundle().apply { putBoolean(EXTRA_FORCE, force) })
                 .build()
             if (!scheduler.scheduleSafely(job)) return
             Log.d(TAG, "Scheduled immediate TV channel refresh")
