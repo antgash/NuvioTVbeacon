@@ -105,6 +105,9 @@ class TvChannelRefreshJobService : JobService() {
         /** [force]: beacon saw the TV wake, so the trackers are asked afresh (no 15-minute wait). */
         fun scheduleImmediate(context: Context, force: Boolean = false) {
             val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            // Rescheduling the same id stops a job that is waiting or running, so an ordinary request
+            // must not replace a forced one; a forced one does replace an ordinary one.
+            if (!force && runCatching { scheduler.getPendingJob(JOB_ID_IMMEDIATE) }.getOrNull() != null) return
             val job = JobInfo.Builder(
                 JOB_ID_IMMEDIATE,
                 ComponentName(context, TvChannelRefreshJobService::class.java)
