@@ -29,7 +29,8 @@ import java.io.FileNotFoundException
  *
  * - `call("cw_refresh", null, null)` — asks for the home screen's Continue Watching to be brought up to
  *   date in the background (fresh progress for the active profile, then the row republished). Returns at
- *   once with `result` `ok`, or `recent` when one ran in the last few minutes (pass extra `force` to skip that).
+ *   once with `result` `ok`, or `recent` when one ran in the last few minutes (pass extra `force` to skip that;
+ *   forced, the trackers are also asked afresh, past MDBList's and Simkl's 15-minute wait).
  *
  * - `call("collections", null, extras)` — the active profile's collections (names and folder artwork only) as JSON in
  *   `json`. Extra `pull` fetches them from the Nuvio account first (throttled; `force` skips the throttle).
@@ -114,10 +115,11 @@ class LauncherProfileProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         if (method == METHOD_CW_REFRESH) {
+            val force = extras?.getBoolean("force", false) == true
             val start = com.nuvio.tv.core.sync.androidtv.LauncherContinueWatchingRefresher
-                .shouldRefresh(force = extras?.getBoolean("force", false) == true)
+                .shouldRefresh(force = force)
             if (start) {
-                com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.scheduleImmediate(requireNotNull(context))
+                com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.scheduleImmediate(requireNotNull(context), force)
             }
             return Bundle().apply { putString(RESULT, if (start) "ok" else "recent") }
         }
