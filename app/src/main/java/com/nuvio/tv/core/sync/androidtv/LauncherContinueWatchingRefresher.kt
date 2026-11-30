@@ -86,7 +86,9 @@ class LauncherContinueWatchingRefresher @Inject constructor(
     private val mutex = Mutex()
 
     suspend fun refreshNow(reason: String, force: Boolean = false) {
-        if (mutex.isLocked) return   // one is already on its way
+        // One already on its way answers an ordinary request; a forced one (the TV just woke) waits
+        // for it and then runs, since the one running may have skipped the trackers' checks.
+        if (!force && mutex.isLocked) return
         mutex.withLock {
             try {
                 refresh(reason, force)
@@ -108,6 +110,8 @@ class LauncherContinueWatchingRefresher @Inject constructor(
         // Forced (beacon saw the TV wake): ask the trackers afresh, past MDBList's and Simkl's
         // 15-minute wait for automatic checks, so progress from another TV shows straight away.
         val intent = if (force) TrackingRefreshIntent.USER_INITIATED else TrackingRefreshIntent.AUTOMATIC
+        // Since Nuvio 1.2.0-beta.6 Trakt's refresh syncs its snapshot before returning, so this waits
+        // for every tracker's fetch (Trakt included) and the row is rebuilt from fresh progress.
         runCatching { trackingRefresh.refreshConnected(intent) }
         val loaded = withTimeoutOrNull(20_000L) {
             watchProgressRepository.observeRemoteProgressLoaded().first { it }
