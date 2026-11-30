@@ -62,7 +62,9 @@ class LauncherProfileBridge @Inject constructor(
     private val themeDataStore: com.nuvio.tv.data.local.ThemeDataStore,
     private val watchProgressRepository: com.nuvio.tv.domain.repository.WatchProgressRepository,
     private val traktSettingsDataStore: com.nuvio.tv.data.local.TraktSettingsDataStore,
-    private val channelSyncService: dagger.Lazy<AndroidTvChannelSyncService>
+    private val channelSyncService: dagger.Lazy<AndroidTvChannelSyncService>,
+    private val collectionsDataStore: dagger.Lazy<com.nuvio.tv.data.local.CollectionsDataStore>,
+    private val collectionSyncService: dagger.Lazy<com.nuvio.tv.core.sync.CollectionSyncService>
 ) {
     companion object {
         private const val TAG = "LauncherProfileBridge"
@@ -121,6 +123,61 @@ class LauncherProfileBridge @Inject constructor(
     } catch (e: Exception) {
         Log.w(TAG, "themeAccentHex", e)
         null
+    }
+
+    @Volatile private var lastCollectionsPull = 0L
+
+    /**
+     * The active profile's collections for a launcher, as JSON:
+     * `{"profile":<id>,"collections":[{"id","title","folders":[{"id","title","cover","gif","emoji","shape","hide_title","backdrop","logo"}]}]}`.
+     * Only names and artwork links: the folders' sources (addons, TMDB, Trakt lists) stay inside Nuvio.
+     * [pull] first fetches the profile's collections from the Nuvio account (at most every 3 minutes unless [force]),
+     * so changes made on another device show up without opening Nuvio.
+     */
+    suspend fun collectionsJson(pull: Boolean, force: Boolean): String {
+        withTimeoutOrNull(5_000L) { profileManager.activeProfileReady.first { it } }
+        val now = System.currentTimeMillis()
+        if (pull && (force || now - lastCollectionsPull > 3 * 60_000L)) {
+            lastCollectionsPull = now
+            try {
+                withTimeoutOrNull(8_000L) {
+                    val state = authManager.authState.first { it !is AuthState.Loading }
+                    if (state is AuthState.FullAccount) collectionSyncService.get().pullFromRemote()
+                    Unit
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "collections pull", e)
+            }
+        }
+        val list = collectionsDataStore.get().getCurrentCollections()
+        val out = org.json.JSONArray()
+        list.forEach { c ->
+            val folders = org.json.JSONArray()
+            c.folders.forEach { f ->
+                folders.put(org.json.JSONObject().apply {
+                    put("id", f.id)
+                    put("title", f.title)
+                    f.coverImageUrl?.takeIf { it.isNotBlank() }?.let { put("cover", it) }
+                    if (f.focusGifEnabled) f.focusGifUrl?.takeIf { it.isNotBlank() }?.let { put("gif", it) }
+                    f.coverEmoji?.takeIf { it.isNotBlank() }?.let { put("emoji", it) }
+                    put("shape", f.tileShape.name.lowercase())
+                    put("hide_title", f.hideTitle)
+                    f.heroBackdropUrl?.takeIf { it.isNotBlank() }?.let { put("backdrop", it) }
+                    f.titleLogoUrl?.takeIf { it.isNotBlank() }?.let { put("logo", it) }
+                })
+            }
+            out.put(org.json.JSONObject().apply {
+                put("id", c.id)
+                put("title", c.title)
+                put("folders", folders)
+            })
+        }
+        return org.json.JSONObject().apply {
+            put("profile", profileManager.activeProfileId.value)
+            put("collections", out)
+        }.toString()
     }
 
     /**
