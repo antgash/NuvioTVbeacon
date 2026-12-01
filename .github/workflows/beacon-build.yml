@@ -3,6 +3,11 @@ name: Build beacon Nuvio
 # Follows official Nuvio's stable and beta releases. For each new one it re-applies this fork's changes
 # (the commits on the `beacon` branch), builds signed APKs and publishes them as a release here, where the
 # fork's built-in updater looks. Our own changes are rebuilt too: their release is "<nuvio version>+beacon.<n>".
+#
+# Stable channel: while Nuvio's newest stable release is older than the Nuvio our changes are written against,
+# the stable build takes our changes from the `beacon-stable` branch instead (the same changes, adapted to that
+# stable release). Once Nuvio ships a stable release that contains our base, `beacon` is used for both channels.
+# Stable releases are this repo's "latest" release (what first-time installs get); betas are pre-releases.
 on:
   schedule:
     - cron: "17 */6 * * *"   # every 6 hours
@@ -34,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: beacon
-          fetch-depth: 1
+          fetch-depth: 0
       - name: Pick the Nuvio releases to build
         id: plan
         env:
@@ -43,37 +48,59 @@ jobs:
         run: |
           gh api "repos/$UPSTREAM/releases?per_page=50" > upstream.json
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > ours.json
-          # Our changes are written against this Nuvio version; older Nuvio releases are skipped.
+          # Our changes are written against this Nuvio version; older Nuvio releases are skipped,
+          # except stable releases that `beacon-stable` was adapted to.
           export MIN_VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
-          BEACON_SHA=$(git rev-parse HEAD) python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, re
+          git remote add upstream "https://github.com/$UPSTREAM.git"
+          git fetch --quiet --tags upstream dev
+          export BEACON_BASE=$(git merge-base HEAD upstream/dev)
+          export BEACON_SHA=$(git rev-parse HEAD)
+          if git fetch --quiet origin beacon-stable 2>/dev/null; then
+            export STABLE_SHA=$(git rev-parse FETCH_HEAD)
+            export STABLE_MIN_VERSION=$(git show FETCH_HEAD:app/build.gradle.kts | grep -oP 'versionName = "\K[^"]+' | head -1)
+          fi
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, sys
           def key(tag):
               m = re.match(r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", tag)
               if not m: return None
               pre = m.group(4)
               parts = [] if not pre else [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")]
               return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if pre else 1, parts)
+          import subprocess
+          def is_beta(r): return bool(r["prerelease"] or "-" in r["tag_name"])
           floor = key(os.environ.get("MIN_VERSION", "0.0.0")) or key("0.0.0")
-          up = [r for r in json.load(open("upstream.json")) if not r["draft"] and key(r["tag_name"]) and key(r["tag_name"]) >= floor]
+          stable_floor = key(os.environ.get("STABLE_MIN_VERSION") or "") or floor
+          up = [r for r in json.load(open("upstream.json")) if not r["draft"] and key(r["tag_name"])]
+          up = [r for r in up if key(r["tag_name"]) >= (floor if is_beta(r) else min(floor, stable_floor))]
           up.sort(key=lambda r: key(r["tag_name"]), reverse=True)
-          stable = next((r for r in up if not r["prerelease"] and "-" not in r["tag_name"]), None)
-          beta = next((r for r in up if r["prerelease"] or "-" in r["tag_name"]), None)
+          stable = next((r for r in up if not is_beta(r)), None)
+          beta = next((r for r in up if is_beta(r)), None)
           picks = [r for r in (stable, beta) if r]
           if stable and beta and key(beta["tag_name"]) < key(stable["tag_name"]):
               picks = [stable]   # no beta newer than the stable release
           ours = json.load(open("ours.json"))
-          sha = os.environ["BEACON_SHA"]
           rebuild = os.environ.get("REBUILD") == "true"
+          def has_our_base(tag):
+              return subprocess.run(["git", "merge-base", "--is-ancestor", os.environ["BEACON_BASE"], f"refs/tags/{tag}"]).returncode == 0
           targets = []
           for r in picks:
               tag = r["tag_name"]; base = tag.lstrip("vV")
+              # A stable release older than our base gets the changes adapted to it on `beacon-stable`.
+              source = "beacon"
+              if not is_beta(r) and not has_our_base(tag):
+                  if not os.environ.get("STABLE_SHA"):
+                      print(f"Skipping {tag}: older than our changes and there is no beacon-stable branch", file=sys.stderr)
+                      continue
+                  source = "beacon-stable"
+              sha = os.environ["STABLE_SHA" if source == "beacon-stable" else "BEACON_SHA"]
               mine = [o for o in ours if o["tag_name"].startswith(base + "+beacon.")]
               nums = [int(o["tag_name"].rsplit(".", 1)[1]) for o in mine if o["tag_name"].rsplit(".", 1)[1].isdigit()]
               built = any(sha in (o.get("body") or "") for o in mine)
               if built and not rebuild: continue
               n = (max(nums) if nums else 0) + 1
-              targets.append({"tag": tag, "version": f"{base}+beacon.{n}", "n": n,
-                              "prerelease": bool(r["prerelease"] or "-" in tag)})
+              targets.append({"tag": tag, "version": f"{base}+beacon.{n}", "n": n, "source": source,
+                              "prerelease": is_beta(r)})
           print("targets=" + json.dumps(targets))
           PY
           cat "$GITHUB_OUTPUT"
@@ -100,11 +127,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream "https://github.com/$UPSTREAM.git"
           git fetch --quiet --tags upstream dev
-          BEACON_SHA=$(git rev-parse origin/beacon)
-          BASE=$(git merge-base origin/beacon upstream/dev)
-          echo "Our changes: $(git rev-list --count "$BASE..origin/beacon") commits on top of $BASE"
+          SRC="origin/${{ matrix.target.source || 'beacon' }}"
+          git fetch --quiet origin "${{ matrix.target.source || 'beacon' }}:refs/remotes/$SRC"
+          BEACON_SHA=$(git rev-parse "$SRC")
+          BASE=$(git merge-base "$SRC" upstream/dev)
+          echo "Our changes ($SRC): $(git rev-list --count "$BASE..$SRC") commits on top of $BASE"
           git checkout --quiet -b build "refs/tags/${{ matrix.target.tag }}"
-          if ! git cherry-pick "$BASE..origin/beacon"; then
+          if ! git cherry-pick "$BASE..$SRC"; then
             git cherry-pick --abort || true
             echo "conflict=true" >> "$GITHUB_OUTPUT"
             exit 1
@@ -117,13 +146,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TITLE="beacon build: our changes clash with Nuvio ${{ matrix.target.tag }}"
+          TITLE="beacon build: our changes (${{ matrix.target.source || 'beacon' }}) clash with Nuvio ${{ matrix.target.tag }}"
           if gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number' 2>/dev/null | grep -q .; then
             echo "Already reported."; exit 0
           fi
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "$TITLE" \
-            --body "Re-applying the \`beacon\` branch on top of Nuvio ${{ matrix.target.tag }} hit a conflict, so no build was published. The previous build keeps working. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --body "Re-applying the \`${{ matrix.target.source || 'beacon' }}\` branch on top of Nuvio ${{ matrix.target.tag }} hit a conflict, so no build was published. The previous build keeps working. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             || echo "Couldn't open an issue (issues may be off for this fork)."
 
       - uses: actions/setup-java@v4
@@ -174,6 +203,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Usenet sidecars
+        if: hashFiles('native/usenet/scripts/fetch_prebuilts.py') != ''
         run: |
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
@@ -190,15 +220,18 @@ jobs:
           [ ${#apks[@]} -gt 0 ] || { echo "No APKs were built" >&2; exit 1; }
           git tag -f "$VER"
           git push --force origin "refs/tags/$VER"   # replaces a tag left by a run that failed after pushing it
-          args=(--verify-tag --title "Nuvio $VER" --notes "Official Nuvio ${{ matrix.target.tag }} with this fork's changes (beacon ${{ steps.apply.outputs.beacon_sha }}). Installs next to official Nuvio as $BEACON_APP_ID.")
+          if [ "${{ matrix.target.prerelease }}" = "true" ]; then CHANNEL="Beta"; else CHANNEL="Stable"; fi
+          args=(--verify-tag --title "Nuvio $VER" --notes "$CHANNEL: official Nuvio ${{ matrix.target.tag }} with this fork's changes (${{ matrix.target.source || 'beacon' }} ${{ steps.apply.outputs.beacon_sha }}). Installs next to official Nuvio as $BEACON_APP_ID.")
           if [ "${{ matrix.target.prerelease }}" = "true" ]; then args+=(--prerelease --latest=false); else args+=(--latest); fi
           gh release create "$VER" "${apks[@]}" --repo "$GITHUB_REPOSITORY" "${args[@]}"
 
-      - name: Keep the newest 8 releases
+      - name: Keep the newest 6 betas and 3 stable releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
-            --jq 'sort_by(.createdAt) | reverse | .[8:][].tagName' | while read -r t; do
+          # Each channel is trimmed on its own, so a run of beta rebuilds never removes the stable release.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt,isPrerelease \
+            --jq '(map(select(.isPrerelease)) | sort_by(.createdAt) | reverse | .[6:][].tagName),
+                  (map(select(.isPrerelease | not)) | sort_by(.createdAt) | reverse | .[3:][].tagName)' | while read -r t; do
             gh release delete "$t" --repo "$GITHUB_REPOSITORY" -y --cleanup-tag || true
           done
