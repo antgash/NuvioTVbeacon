@@ -33,7 +33,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -290,7 +289,8 @@ private fun AutoScrollLine(
     text: String,
     style: TextStyle,
     color: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    alignment: Alignment = Alignment.CenterStart
 ) {
     val scroll = rememberScrollState()
     val density = LocalDensity.current
@@ -306,16 +306,21 @@ private fun AutoScrollLine(
             scroll.scrollTo(0)
         }
     }
-    Text(
-        text = text,
-        style = style,
-        color = color,
-        maxLines = 1,
-        softWrap = false,
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(scroll, enabled = false)
-    )
+    // Text that fits sits at [alignment]; text that doesn't fills the width
+    // and scrolls.
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = alignment
+    ) {
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.horizontalScroll(scroll, enabled = false)
+        )
+    }
 }
 
 // beacon: shows [visibleLines] lines. Longer text slowly scrolls up to the end,
@@ -387,7 +392,6 @@ private fun CastHeadshot(
     onClick: () -> Unit
 ) {
     val placeholder = painterResource(R.drawable.cast_placeholder)
-    var nameLines by remember(member.name) { mutableIntStateOf(1) }
     Column(
         modifier = Modifier.width(92.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -434,25 +438,26 @@ private fun CastHeadshot(
 
         Text(
             text = member.name,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            // Tighter line height so a wrapped first/last name reads as one name.
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.Medium,
+                lineHeight = 17.sp
+            ),
             color = Color.White,
             textAlign = TextAlign.Center,
             // A name too long for one line wraps between first and last name.
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { nameLines = it.lineCount },
             modifier = Modifier.padding(top = 8.dp)
         )
 
         if (!member.character.isNullOrBlank()) {
-            Text(
+            // One line; roles that don't fit scroll like long episode titles.
+            AutoScrollLine(
                 text = member.character,
                 style = MaterialTheme.typography.bodySmall,
                 color = NuvioTheme.colors.TextTertiary,
-                textAlign = TextAlign.Center,
-                // Name + roles stay within 3 lines so the row height doesn't grow.
-                maxLines = if (nameLines > 1) 1 else 2,
-                overflow = TextOverflow.Ellipsis
+                alignment = Alignment.Center
             )
         }
     }
