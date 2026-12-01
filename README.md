@@ -21,7 +21,7 @@ Nuvio Beacon is the official Nuvio TV app with a small set of patches on top. Ev
 | Updates | Official releases | Follows official **stable and beta** releases automatically, with the patches re-applied |
 | In-app updater | Official repo | This fork's releases |
 | Trakt sign-in | Needs your own client secret | PKCE sign-in, client ID only |
-| Branding | Nuvio | New icon, banner, About logo and five colour variants |
+| Branding | Nuvio | Nuvio's triangle in beacon's pulse rings: new icon, banner, About logo and five colour variants |
 | Update progress bar | Can stall at 0 % | Fixed |
 | Pause screen cast | Name-only buttons | **Round headshots** with name and role, scrolling text |
 
