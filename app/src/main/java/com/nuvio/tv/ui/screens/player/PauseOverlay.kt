@@ -2,7 +2,12 @@ package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.tv.material3.Border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,7 +90,7 @@ fun PauseOverlay(
             start = NuvioTheme.spacing.huge,
             end = NuvioTheme.spacing.huge,
             top = 40.dp,
-            bottom = 120.dp
+            bottom = 40.dp
         ),
         topEndContent = {
             if (showClock) {
@@ -242,14 +247,14 @@ private fun PauseMetadataView(
                         textDirection = description.contentTextDirection()
                     ),
                     color = NuvioTheme.colors.TextSecondary,
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = NuvioTheme.spacing.lg)
+                    modifier = Modifier.padding(top = NuvioTheme.spacing.md)
                 )
             }
 
             if (cast.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
                     text = stringResource(R.string.pause_cast_label),
@@ -257,13 +262,13 @@ private fun PauseMetadataView(
                     color = NuvioTheme.colors.TextTertiary
                 )
 
-                Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     content = {
                         items(cast.take(8)) { member ->
-                            CastChip(member = member, onClick = { onCastSelected(member) })
+                            CastHeadshot(member = member, onClick = { onCastSelected(member) })
                         }
                     }
                 )
@@ -272,27 +277,78 @@ private fun PauseMetadataView(
     }
 }
 
+// beacon: round headshot with name and character under it (replaces the
+// name-only chip). Actors with no photo get the bundled silhouette.
 @Composable
-private fun CastChip(
+private fun CastHeadshot(
     member: MetaCastMember,
     onClick: () -> Unit
 ) {
-    Card(
-        onClick = onClick,
-        colors = CardDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.1f),
-            focusedContainerColor = Color.White.copy(alpha = 0.18f)
-        ),
-        shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.md))
+    val placeholder = painterResource(R.drawable.cast_placeholder)
+    Column(
+        modifier = Modifier.width(92.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Card(
+            onClick = onClick,
+            modifier = Modifier.size(68.dp),
+            shape = CardDefaults.shape(shape = CircleShape),
+            colors = CardDefaults.colors(
+                containerColor = Color.White.copy(alpha = 0.1f),
+                focusedContainerColor = Color.White.copy(alpha = 0.18f)
+            ),
+            border = CardDefaults.border(
+                border = Border(
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                    shape = CircleShape
+                ),
+                focusedBorder = Border(
+                    border = BorderStroke(3.dp, Color.White),
+                    shape = CircleShape
+                )
+            ),
+            scale = CardDefaults.scale(focusedScale = 1.08f)
+        ) {
+            AsyncImage(
+                model = if (member.photo.isNullOrBlank()) {
+                    null
+                } else {
+                    ImageRequest.Builder(LocalContext.current)
+                        .data(member.photo)
+                        .crossfade(true)
+                        .build()
+                },
+                contentDescription = member.name,
+                placeholder = placeholder,
+                error = placeholder,
+                fallback = placeholder,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+            )
+        }
+
         Text(
             text = member.name,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = Color.White,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            textAlign = TextAlign.Center,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 10.dp)
         )
+
+        if (!member.character.isNullOrBlank()) {
+            Text(
+                text = member.character,
+                style = MaterialTheme.typography.bodySmall,
+                color = NuvioTheme.colors.TextTertiary,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
