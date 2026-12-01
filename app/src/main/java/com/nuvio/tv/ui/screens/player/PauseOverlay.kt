@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -97,7 +98,7 @@ fun PauseOverlay(
             start = NuvioTheme.spacing.huge,
             end = NuvioTheme.spacing.huge,
             top = 40.dp,
-            bottom = 40.dp
+            bottom = 32.dp
         ),
         topEndContent = {
             if (showClock) {
@@ -386,6 +387,7 @@ private fun CastHeadshot(
     onClick: () -> Unit
 ) {
     val placeholder = painterResource(R.drawable.cast_placeholder)
+    var nameLines by remember(member.name) { mutableIntStateOf(1) }
     Column(
         modifier = Modifier.width(92.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -435,9 +437,11 @@ private fun CastHeadshot(
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = Color.White,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            // A name too long for one line wraps between first and last name.
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 10.dp)
+            onTextLayout = { nameLines = it.lineCount },
+            modifier = Modifier.padding(top = 8.dp)
         )
 
         if (!member.character.isNullOrBlank()) {
@@ -446,7 +450,8 @@ private fun CastHeadshot(
                 style = MaterialTheme.typography.bodySmall,
                 color = NuvioTheme.colors.TextTertiary,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                // Name + roles stay within 3 lines so the row height doesn't grow.
+                maxLines = if (nameLines > 1) 1 else 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
