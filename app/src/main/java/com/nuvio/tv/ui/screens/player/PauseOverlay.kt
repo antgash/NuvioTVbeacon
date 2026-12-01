@@ -247,7 +247,7 @@ private fun PauseMetadataView(
                         textDirection = description.contentTextDirection()
                     ),
                     color = NuvioTheme.colors.TextSecondary,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = NuvioTheme.spacing.md)
                 )
@@ -267,13 +267,38 @@ private fun PauseMetadataView(
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     content = {
-                        items(cast.take(8)) { member ->
+                        items(mergeCastCredits(cast).take(8)) { member ->
                             CastHeadshot(member = member, onClick = { onCastSelected(member) })
                         }
                     }
                 )
             }
         }
+    }
+}
+
+// beacon: one headshot per person. Someone credited more than once (say as
+// writer, director and a character) is shown once, with every role joined
+// by "/" under the photo. Crew roles come first, then character names.
+private val crewRoleOrder = listOf("creator", "writer", "director")
+
+private fun mergeCastCredits(cast: List<MetaCastMember>): List<MetaCastMember> {
+    val groups = LinkedHashMap<String, MutableList<MetaCastMember>>()
+    for (member in cast) {
+        val key = member.tmdbId?.let { "id:$it" } ?: "name:${member.name.trim().lowercase()}"
+        groups.getOrPut(key) { mutableListOf() }.add(member)
+    }
+    return groups.values.map { credits ->
+        if (credits.size == 1) return@map credits.first()
+        val roles = credits.mapNotNull { it.character?.trim()?.takeIf(String::isNotEmpty) }
+            .distinctBy { it.lowercase() }
+        val (crew, characters) = roles.partition { it.lowercase() in crewRoleOrder }
+        val ordered = crew.sortedBy { crewRoleOrder.indexOf(it.lowercase()) } + characters
+        credits.first().copy(
+            character = ordered.joinToString("/").ifEmpty { null },
+            photo = credits.firstNotNullOfOrNull { it.photo?.takeIf(String::isNotBlank) },
+            tmdbId = credits.firstNotNullOfOrNull { it.tmdbId }
+        )
     }
 }
 
@@ -345,7 +370,7 @@ private fun CastHeadshot(
                 style = MaterialTheme.typography.bodySmall,
                 color = NuvioTheme.colors.TextTertiary,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
