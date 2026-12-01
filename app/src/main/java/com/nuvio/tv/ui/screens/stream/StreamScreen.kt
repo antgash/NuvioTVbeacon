@@ -98,7 +98,6 @@ import com.nuvio.tv.ui.components.SourceChipItem
 import com.nuvio.tv.ui.components.SourceChipStatus
 import com.nuvio.tv.ui.components.P2pConsentDialog
 import com.nuvio.tv.ui.components.RewatchPromptOverlay
-import com.nuvio.tv.ui.components.ImageBadgeChipHeight
 import com.nuvio.tv.ui.components.StreamBadgeChips
 import com.nuvio.tv.ui.components.StreamsSkeletonList
 import com.nuvio.tv.ui.screens.player.LoadingOverlay
@@ -1502,7 +1501,7 @@ private fun StreamCard(
                             focused = isFocused
                         )
                     } else {
-                        Spacer(modifier = Modifier.height(ImageBadgeChipHeight))
+                        Spacer(modifier = Modifier.height(20.dp))
                     }
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.xxs))
                 }
@@ -1554,7 +1553,7 @@ private fun StreamCard(
                             modifier = Modifier.padding(top = NuvioTheme.spacing.xxs)
                         )
                     } else {
-                        Spacer(modifier = Modifier.height(ImageBadgeChipHeight + NuvioTheme.spacing.xxs))
+                        Spacer(modifier = Modifier.height(22.dp))
                     }
                 }
             }
