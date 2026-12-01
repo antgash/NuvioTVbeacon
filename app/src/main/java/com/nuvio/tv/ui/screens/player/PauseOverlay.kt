@@ -2,7 +2,15 @@ package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.painterResource
@@ -60,7 +68,6 @@ import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
-import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 @Composable
 fun PauseOverlay(
@@ -193,24 +200,10 @@ private fun PauseMetadataView(
                         onError = { logoFailed = true }
                     )
                 } else {
-                    Text(
-                        text = title,
-                        modifier = Modifier.align(title.contentTextDirection().toAbsoluteAlignment()),
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    PauseFallbackTitle(title)
                 }
             } else {
-                Text(
-                    text = title,
-                    modifier = Modifier.align(title.contentTextDirection().toAbsoluteAlignment()),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                PauseFallbackTitle(title)
             }
 
             if (!year.isNullOrBlank()) {
@@ -230,25 +223,22 @@ private fun PauseMetadataView(
 
             if (!episodeTitle.isNullOrBlank()) {
                 val context = LocalContext.current
-                Text(
+                AutoScrollLine(
                     text = episodeTitle.localizeEpisodeTitle(context),
                     style = MaterialTheme.typography.titleLarge,
                     color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = NuvioTheme.spacing.md)
                 )
             }
 
             if (!description.isNullOrBlank()) {
-                Text(
+                AutoScrollParagraph(
                     text = description,
                     style = MaterialTheme.typography.bodyLarge.copy(
                         textDirection = description.contentTextDirection()
                     ),
                     color = NuvioTheme.colors.TextSecondary,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
+                    visibleLines = 3,
                     modifier = Modifier.padding(top = NuvioTheme.spacing.md)
                 )
             }
@@ -275,6 +265,92 @@ private fun PauseMetadataView(
             }
         }
     }
+}
+
+// beacon: title shown as text when there's no logo art. One slightly smaller
+// line (instead of two big ones) so the cast row always fits; a title that's
+// still too long scrolls like the episode title.
+@Composable
+private fun PauseFallbackTitle(title: String) {
+    AutoScrollLine(
+        text = title,
+        style = MaterialTheme.typography.headlineMedium.copy(
+            fontWeight = FontWeight.SemiBold,
+            textDirection = title.contentTextDirection()
+        ),
+        color = Color.White
+    )
+}
+
+// beacon: one line of text. If it doesn't fit, it waits, slides left until the
+// end is visible, holds, then jumps back to the start and repeats.
+@Composable
+private fun AutoScrollLine(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val distance = scroll.maxValue
+    LaunchedEffect(text, distance) {
+        scroll.scrollTo(0)
+        if (distance <= 0 || distance == Int.MAX_VALUE) return@LaunchedEffect
+        val durationMs = (distance / density.density * 25f).toInt().coerceIn(1_500, 15_000)
+        while (true) {
+            delay(2_500)
+            scroll.animateScrollTo(distance, tween(durationMs, easing = LinearEasing))
+            delay(2_000)
+            scroll.scrollTo(0)
+        }
+    }
+    Text(
+        text = text,
+        style = style,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(scroll, enabled = false)
+    )
+}
+
+// beacon: shows [visibleLines] lines. Longer text slowly scrolls up to the end,
+// holds, eases back to the top and repeats.
+@Composable
+private fun AutoScrollParagraph(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    visibleLines: Int,
+    modifier: Modifier = Modifier
+) {
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val lineHeight = if (style.lineHeight.isSp) style.lineHeight else 24.sp
+    val maxHeight = with(density) { lineHeight.toDp() } * visibleLines
+    val distance = scroll.maxValue
+    LaunchedEffect(text, distance) {
+        scroll.scrollTo(0)
+        if (distance <= 0 || distance == Int.MAX_VALUE) return@LaunchedEffect
+        val durationMs = (distance / density.density * 80f).toInt().coerceIn(2_000, 30_000)
+        while (true) {
+            delay(5_000)
+            scroll.animateScrollTo(distance, tween(durationMs, easing = LinearEasing))
+            delay(4_000)
+            scroll.animateScrollTo(0, tween(600))
+        }
+    }
+    Text(
+        text = text,
+        style = style,
+        color = color,
+        modifier = modifier
+            .heightIn(max = maxHeight)
+            .verticalScroll(scroll, enabled = false)
+    )
 }
 
 // beacon: one headshot per person. Someone credited more than once (say as
