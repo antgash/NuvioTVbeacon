@@ -36,6 +36,9 @@ import java.io.FileNotFoundException
  *   `json`. Extra `pull` fetches them from the Nuvio account first (throttled; `force` skips the throttle).
  *   Open a folder with MainActivity extras `launchMode` = `folder`, `collectionId`, `folderId`.
  *
+ * - `call("default_badges", "on" | "off", null)` — beacon's Screensaver > Badges switch: whether profiles without a
+ *   badge link of their own show the bundled Slate badges (on until told otherwise). Returns `result` `ok`.
+ *
  * Only names, colours and avatars are exposed: no account details, tokens or watch data.
  */
 class LauncherProfileProvider : ContentProvider() {
@@ -52,6 +55,7 @@ class LauncherProfileProvider : ContentProvider() {
         const val METHOD_CW_WATCHED = "cw_mark_watched"
         const val METHOD_CW_REFRESH = "cw_refresh"
         const val METHOD_COLLECTIONS = "collections"
+        const val METHOD_DEFAULT_BADGES = "default_badges"
         const val RESULT = "result"
         private const val PROFILES = 1
         private const val AVATAR = 2
@@ -114,6 +118,11 @@ class LauncherProfileProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == METHOD_DEFAULT_BADGES) {
+            val on = when (arg) { "on" -> true; "off" -> false; else -> null }
+            if (on != null) com.nuvio.tv.data.local.StreamBadgeSettingsDataStore.setBeaconDefaultBadgesOn(requireNotNull(context), on)
+            return Bundle().apply { putString(RESULT, if (on != null) "ok" else "failed") }
+        }
         if (method == METHOD_CW_REFRESH) {
             val force = extras?.getBoolean("force", false) == true
             val start = com.nuvio.tv.core.sync.androidtv.LauncherContinueWatchingRefresher
