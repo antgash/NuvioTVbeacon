@@ -48,8 +48,8 @@ class StreamBadgeSettingsDataStore @Inject constructor(
         const val FEATURE = "stream_badge_settings"
         private const val LEGACY_DEBRID_FEATURE = "debrid_settings"
 
-        // beacon: built-in default badge pack (antgash/Slate-Badges). Offered once per
-        // profile that has no badge link of its own; the user can remove it or add others.
+        // beacon: built-in default badge pack (antgash/Slate-Badges). Shown whenever a
+        // profile has no badge link of its own, including after the link is cleared.
         private const val BEACON_DEFAULT_BADGES_URL =
             "https://raw.githubusercontent.com/antgash/Slate-Badges/main/badges-slate.json"
         private const val BEACON_DEFAULT_BADGES_ASSET = "beacon/slate-badges.json"
@@ -68,7 +68,13 @@ class StreamBadgeSettingsDataStore @Inject constructor(
     private val showInPlayerKey = booleanPreferencesKey("show_badges_in_player")
     private val playerBadgeSourceKey = stringPreferencesKey("player_badge_source")
     private val legacyDebridStreamBadgeRulesKey = stringPreferencesKey("debrid_stream_badge_rules")
-    private val beaconDefaultBadgesOfferedKey = booleanPreferencesKey("beacon_default_badges_offered")
+
+    /**
+     * beacon: the bundled Slate badges stand in for a missing or empty badge link at
+     * read time. Nothing is written, so the profile's synced settings stay untouched and
+     * a link set later (here or on the Nuvio website) takes over straight away.
+     */
+    private val beaconDefaultBadges: StreamBadgeRules? by lazy { loadBeaconDefaultBadges() }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -78,7 +84,9 @@ class StreamBadgeSettingsDataStore @Inject constructor(
         factory.get(pid, FEATURE).data.onStart { migrateProfile(pid) }
     }.map { prefs ->
         StreamBadgeSettings(
-            rules = parseStreamBadgeRules(prefs[streamBadgeRulesKey]) ?: StreamBadgeRules(),
+            rules = parseStreamBadgeRules(prefs[streamBadgeRulesKey])?.takeIf { it.hasImport }
+                ?: beaconDefaultBadges
+                ?: StreamBadgeRules(),
             showFileSizeBadges = prefs[showFileSizeBadgesKey] ?: true,
             showAddonLogo = prefs[showAddonLogoKey] ?: true,
             badgePlacement = prefs[streamBadgePlacementKey].toStreamBadgePlacement(),
@@ -135,11 +143,6 @@ class StreamBadgeSettingsDataStore @Inject constructor(
     }
 
     private suspend fun migrateProfile(profileId: Int) {
-        migrateLegacyRules(profileId)
-        offerBeaconDefaultBadges(profileId)
-    }
-
-    private suspend fun migrateLegacyRules(profileId: Int) {
         val currentPrefs = store(profileId).data.first()
         if (currentPrefs[streamBadgeRulesKey] != null) return
         val legacyPrefs = legacyDebridStore(profileId).data.first()
@@ -150,23 +153,6 @@ class StreamBadgeSettingsDataStore @Inject constructor(
             }
         }
         legacyDebridStore(profileId).edit { it.remove(legacyDebridStreamBadgeRulesKey) }
-    }
-
-    /**
-     * beacon: a profile without a badge link of its own starts with the bundled
-     * Slate badges. This runs once per profile, so removing them sticks, and a
-     * profile that already has its own link is left alone.
-     */
-    private suspend fun offerBeaconDefaultBadges(profileId: Int) {
-        val prefs = store(profileId).data.first()
-        if (prefs[beaconDefaultBadgesOfferedKey] == true) return
-        val defaultRules = if (prefs[streamBadgeRulesKey] == null) loadBeaconDefaultBadges() else null
-        store(profileId).edit {
-            if (defaultRules != null && it[streamBadgeRulesKey] == null) {
-                it[streamBadgeRulesKey] = json.encodeToString(defaultRules)
-            }
-            it[beaconDefaultBadgesOfferedKey] = true
-        }
     }
 
     private fun loadBeaconDefaultBadges(): StreamBadgeRules? = try {
