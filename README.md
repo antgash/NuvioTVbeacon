@@ -23,6 +23,7 @@ Nuvio Beacon is the official Nuvio TV app with a small set of patches on top. Ev
 | Trakt sign-in | Needs your own client secret | PKCE sign-in, client ID only |
 | Branding | Nuvio | New icon, banner, About logo and five colour variants |
 | Update progress bar | Can stall at 0 % | Fixed |
+| Pause screen cast | Name-only buttons | **Round headshots** with name and role, scrolling text |
 
 ## Integration with beacon
 
@@ -40,6 +41,19 @@ Nuvio Beacon exposes its profiles to the launcher through a read-only content pr
 ### Continue Watching on the launcher
 
 Nuvio publishes Continue Watching and Play Next entries to the Android TV home channels, and beacon reads them. When you switch profile from the launcher, Nuvio Beacon immediately publishes **that profile's** cached Continue Watching list, so the row on beacon's Home changes at once instead of after the next background sync.
+
+## Pause screen
+
+When you pause, Nuvio Beacon shows who's in what you're watching with photos instead of name-only buttons.
+
+<div align="center"><img src="beacon-docs/pause-screen-cast.jpg" alt="Nuvio Beacon pause screen with round cast headshots" width="800" /></div>
+
+- **Round headshots** with the person's name and their role or character underneath. Anyone without a photo gets a plain silhouette. Selecting a face opens that person's details, as before.
+- **One photo per person.** Someone credited more than once (for example as writer, director and a character) appears once, with every role under their photo, such as "Writer/Director/Character". Crew roles come first, then characters.
+- **Long names wrap** onto a second line, first name above last name, instead of being cut off with "…".
+- **Roles that don't fit scroll.** A role too long for its space slides left to show the rest, then resets. Long episode titles do the same.
+- **Synopsis shows 3 lines.** If it's longer, it slowly scrolls up to the end, pauses, and returns to the top.
+- **Titles without logo art** are shown as one line of text so the cast row always fits.
 
 ## Automatic updates
 
