@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.ui.util.isRtlLayout
-import com.nuvio.tv.ui.beacon.beaconHeroShade
 import com.nuvio.tv.ui.components.LocalPlaybackAvailability
 import com.nuvio.tv.ui.navigation.LocalDetailChildClosedEpoch
 import com.nuvio.tv.ui.navigation.LocalDetailChildOverlayVisible
@@ -2396,13 +2395,13 @@ private fun MetaDetailsContent(
                 w.toFloat(), 0f, w - fadeWidth, 0f,
                 intArrayOf(
                     backgroundColor.copy(alpha = 1f).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.95f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.84f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.70f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.52f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.34f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.18f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.07f)).toArgb(),
+                    backgroundColor.copy(alpha = 0.95f).toArgb(),
+                    backgroundColor.copy(alpha = 0.84f).toArgb(),
+                    backgroundColor.copy(alpha = 0.70f).toArgb(),
+                    backgroundColor.copy(alpha = 0.52f).toArgb(),
+                    backgroundColor.copy(alpha = 0.34f).toArgb(),
+                    backgroundColor.copy(alpha = 0.18f).toArgb(),
+                    backgroundColor.copy(alpha = 0.07f).toArgb(),
                     transparent
                 ),
                 floatArrayOf(0f, 0.10f, 0.22f, 0.36f, 0.52f, 0.66f, 0.78f, 0.90f, 1f),
@@ -2413,13 +2412,13 @@ private fun MetaDetailsContent(
                 0f, 0f, fadeWidth, 0f,
                 intArrayOf(
                     backgroundColor.copy(alpha = 1f).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.95f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.84f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.70f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.52f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.34f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.18f)).toArgb(),
-                    backgroundColor.copy(alpha = beaconHeroShade(0.07f)).toArgb(),
+                    backgroundColor.copy(alpha = 0.95f).toArgb(),
+                    backgroundColor.copy(alpha = 0.84f).toArgb(),
+                    backgroundColor.copy(alpha = 0.70f).toArgb(),
+                    backgroundColor.copy(alpha = 0.52f).toArgb(),
+                    backgroundColor.copy(alpha = 0.34f).toArgb(),
+                    backgroundColor.copy(alpha = 0.18f).toArgb(),
+                    backgroundColor.copy(alpha = 0.07f).toArgb(),
                     transparent
                 ),
                 floatArrayOf(0f, 0.10f, 0.22f, 0.36f, 0.52f, 0.66f, 0.78f, 0.90f, 1f),
@@ -2442,13 +2441,13 @@ private fun MetaDetailsContent(
             0f, startY, 0f, h.toFloat(),
             intArrayOf(
                 transparent,
-                backgroundColor.copy(alpha = beaconHeroShade(0.05f)).toArgb(),
-                backgroundColor.copy(alpha = beaconHeroShade(0.18f)).toArgb(),
-                backgroundColor.copy(alpha = beaconHeroShade(0.38f)).toArgb(),
-                backgroundColor.copy(alpha = beaconHeroShade(0.60f)).toArgb(),
-                backgroundColor.copy(alpha = beaconHeroShade(0.78f)).toArgb(),
-                backgroundColor.copy(alpha = beaconHeroShade(0.91f)).toArgb(),
-                backgroundColor.copy(alpha = beaconHeroShade(0.97f)).toArgb(),
+                backgroundColor.copy(alpha = 0.05f).toArgb(),
+                backgroundColor.copy(alpha = 0.18f).toArgb(),
+                backgroundColor.copy(alpha = 0.38f).toArgb(),
+                backgroundColor.copy(alpha = 0.60f).toArgb(),
+                backgroundColor.copy(alpha = 0.78f).toArgb(),
+                backgroundColor.copy(alpha = 0.91f).toArgb(),
+                backgroundColor.copy(alpha = 0.97f).toArgb(),
                 backgroundColor.copy(alpha = 1f).toArgb()
             ),
             floatArrayOf(0f, 0.10f, 0.22f, 0.36f, 0.52f, 0.66f, 0.78f, 0.90f, 1f),
