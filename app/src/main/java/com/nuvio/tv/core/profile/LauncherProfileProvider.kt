@@ -30,7 +30,8 @@ import java.io.FileNotFoundException
  * - `call("cw_refresh", null, null)` — asks for the home screen's Continue Watching to be brought up to
  *   date in the background (fresh progress for the active profile, then the row republished). Returns at
  *   once with `result` `ok`, or `recent` when one ran in the last few minutes (pass extra `force` to skip that;
- *   forced, the trackers are also asked afresh, past MDBList's and Simkl's 15-minute wait).
+ *   forced, the trackers are also asked afresh, past MDBList's and Simkl's 15-minute wait), or `signed_out` when
+ *   this TV has no Nuvio account or tracker signed in yet (Nuvio installed but never set up), so nothing can come.
  *
  * - `call("collections", null, extras)` — the active profile's collections (names and folder artwork only) as JSON in
  *   `json`. Extra `pull` fetches them from the Nuvio account first (throttled; `force` skips the throttle).
@@ -124,6 +125,18 @@ class LauncherProfileProvider : ContentProvider() {
             return Bundle().apply { putString(RESULT, if (on != null) "ok" else "failed") }
         }
         if (method == METHOD_CW_REFRESH) {
+            // beacon: a TV where Nuvio was installed but never signed in has nothing to fetch; say so, so the
+            // launcher can ask for a sign-in instead of waiting for a row that can't come.
+            val ctx = requireNotNull(context)
+            val signedIn = runBlocking {
+                withTimeoutOrNull(5_000) {
+                    EntryPointAccessors.fromApplication(
+                        ctx.applicationContext,
+                        com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.TvChannelJobEntryPoint::class.java
+                    ).launcherRefresher().hasSignIn()
+                }
+            } ?: true
+            if (!signedIn) return Bundle().apply { putString(RESULT, "signed_out") }
             val force = extras?.getBoolean("force", false) == true
             val start = com.nuvio.tv.core.sync.androidtv.LauncherContinueWatchingRefresher
                 .shouldRefresh(force = force)

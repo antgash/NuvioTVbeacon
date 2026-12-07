@@ -54,7 +54,9 @@ class LauncherContinueWatchingRefresher @Inject constructor(
     private val metaRepository: MetaRepository,
     private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
     private val channelSyncService: Lazy<AndroidTvChannelSyncService>,
-    private val traktProgress: com.nuvio.tv.data.repository.TraktProgressService
+    private val traktProgress: com.nuvio.tv.data.repository.TraktProgressService,
+    private val authManager: com.nuvio.tv.core.auth.AuthManager,
+    private val trackingProviders: com.nuvio.tv.core.tracking.TrackingProgressProviderRegistry
 ) {
     companion object {
         private const val TAG = "LauncherCwRefresh"
@@ -85,6 +87,21 @@ class LauncherContinueWatchingRefresher @Inject constructor(
     }
 
     private val mutex = Mutex()
+
+    /**
+     * False only when this TV has neither a Nuvio account nor a tracker (Trakt, Simkl, MDBList) signed in, as on
+     * a TV where Nuvio has been installed but never opened: there is then nowhere to fetch progress from.
+     * Still unsure after a few seconds counts as signed in, so the launcher is never told so wrongly.
+     */
+    suspend fun hasSignIn(): Boolean {
+        val state = withTimeoutOrNull(3_000L) {
+            authManager.authState.first { it !is com.nuvio.tv.domain.model.AuthState.Loading }
+        } ?: return true
+        if (state is com.nuvio.tv.domain.model.AuthState.FullAccount) return true
+        return runCatching {
+            trackingProviders.providers().any { withTimeoutOrNull(1_000L) { it.isAuthenticated.first() } == true }
+        }.getOrDefault(true)
+    }
 
     suspend fun refreshNow(reason: String, force: Boolean = false) {
         // One already on its way answers an ordinary request; a forced one (the TV just woke) waits
