@@ -50,7 +50,6 @@ class TvChannelRefreshJobService : JobService() {
         val entryPoint = EntryPointAccessors.fromApplication(
             applicationContext, TvChannelJobEntryPoint::class.java
         )
-        val syncService = entryPoint.channelSyncService()
         val manager = entryPoint.channelManager()
 
         if (!manager.isSupported()) {
@@ -61,17 +60,7 @@ class TvChannelRefreshJobService : JobService() {
         jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         jobScope!!.launch {
             try {
-                // Read from CW enrichment cache and reconcile with current settings.
-                // The cache is on disk so it's available even when the app hasn't been
-                // in the foreground recently.
-                syncService.reconcileFromCache()
-                Log.d(TAG, "Background job: reconciled from CW cache")
-                // beacon: then fetch fresh progress (it may have changed on another device) and
-                // republish, so the launcher is current without opening Nuvio.
-                val force = params.extras.getBoolean(EXTRA_FORCE, false)
-                entryPoint.launcherRefresher().refreshNow(reason = if (force) "job, forced" else "job", force = force)
-            } catch (e: Exception) {
-                Log.w(TAG, "Background job reconcile failed", e)
+                runRefresh(applicationContext, params.extras.getBoolean(EXTRA_FORCE, false), "job")
             } finally {
                 jobFinished(params, false)
             }
@@ -85,6 +74,30 @@ class TvChannelRefreshJobService : JobService() {
     }
 
     companion object {
+        /**
+         * Republishes the row from the CW cache, then (beacon) fetches fresh progress, which may have changed on
+         * another device, and republishes again, so the launcher is current without opening Nuvio.
+         * Used by the job and, when beacon waits on its call, straight from [LauncherProfileProvider].
+         */
+        suspend fun runRefresh(context: Context, force: Boolean, via: String = "launcher call") {
+            val entryPoint = EntryPointAccessors.fromApplication(
+                context.applicationContext, TvChannelJobEntryPoint::class.java
+            )
+            if (!entryPoint.channelManager().isSupported()) return
+            try {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    // The cache is on disk, so it's there even when the app hasn't been opened lately.
+                    entryPoint.channelSyncService().reconcileFromCache()
+                    Log.d(TAG, "Refresh ($via): reconciled from CW cache")
+                    entryPoint.launcherRefresher().refreshNow(reason = if (force) "$via, forced" else via, force = force)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Refresh ($via) failed", e)
+            }
+        }
+
         fun cancelPeriodic(context: Context) {
             val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
             scheduler.cancel(JOB_ID_PERIODIC)
