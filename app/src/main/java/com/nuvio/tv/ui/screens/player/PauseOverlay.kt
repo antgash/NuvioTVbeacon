@@ -255,7 +255,7 @@ private fun PauseMetadataView(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
                     content = {
                         items(mergeCastCredits(cast).take(8)) { member ->
                             CastHeadshot(member = member, onClick = { onCastSelected(member) })
@@ -398,7 +398,7 @@ private fun CastHeadshot(
     ) {
         Card(
             onClick = onClick,
-            modifier = Modifier.size(68.dp),
+            modifier = Modifier.size(51.dp),
             shape = CardDefaults.shape(shape = CircleShape),
             colors = CardDefaults.colors(
                 containerColor = Color.White.copy(alpha = 0.1f),
