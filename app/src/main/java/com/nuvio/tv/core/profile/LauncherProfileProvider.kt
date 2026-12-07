@@ -30,7 +30,10 @@ import java.io.FileNotFoundException
  * - `call("cw_refresh", null, null)` — asks for the home screen's Continue Watching to be brought up to
  *   date in the background (fresh progress for the active profile, then the row republished). Returns at
  *   once with `result` `ok`, or `recent` when one ran in the last few minutes (pass extra `force` to skip that;
- *   forced, the trackers are also asked afresh, past MDBList's and Simkl's 15-minute wait).
+ *   forced, the trackers are also asked afresh, past MDBList's and Simkl's 15-minute wait), or `signed_out` when
+ *   this TV has no Nuvio account or tracker signed in yet (Nuvio installed but never set up), so nothing can come.
+ *   With extra `wait` the refresh runs inside the call instead of as a job (Android may hold a job back for hours
+ *   when Nuvio is rarely opened) and the call returns `done` when the row is republished, or `timeout`.
  *
  * - `call("collections", null, extras)` — the active profile's collections (names and folder artwork only) as JSON in
  *   `json`. Extra `pull` fetches them from the Nuvio account first (throttled; `force` skips the throttle).
@@ -57,6 +60,7 @@ class LauncherProfileProvider : ContentProvider() {
         const val METHOD_COLLECTIONS = "collections"
         const val METHOD_DEFAULT_BADGES = "default_badges"
         const val RESULT = "result"
+        private const val WAIT_TIMEOUT_MS = 75_000L
         private const val PROFILES = 1
         private const val AVATAR = 2
         private val COLUMNS = arrayOf("_id", "name", "color", "avatar_uri", "is_active", "is_primary", "has_pin", "theme_color")
@@ -124,11 +128,35 @@ class LauncherProfileProvider : ContentProvider() {
             return Bundle().apply { putString(RESULT, if (on != null) "ok" else "failed") }
         }
         if (method == METHOD_CW_REFRESH) {
+            // beacon: a TV where Nuvio was installed but never signed in has nothing to fetch; say so, so the
+            // launcher can ask for a sign-in instead of waiting for a row that can't come.
+            val ctx = requireNotNull(context)
+            val signedIn = runBlocking {
+                withTimeoutOrNull(5_000) {
+                    EntryPointAccessors.fromApplication(
+                        ctx.applicationContext,
+                        com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.TvChannelJobEntryPoint::class.java
+                    ).launcherRefresher().hasSignIn()
+                }
+            } ?: true
+            if (!signedIn) return Bundle().apply { putString(RESULT, "signed_out") }
             val force = extras?.getBoolean("force", false) == true
             val start = com.nuvio.tv.core.sync.androidtv.LauncherContinueWatchingRefresher
                 .shouldRefresh(force = force)
+            if (start && extras?.getBoolean("wait", false) == true) {
+                // The launcher waits on this call, which keeps this app at the launcher's priority while it runs.
+                // A job could instead be held back for hours by Android's app standby when Nuvio is rarely
+                // opened on this TV (seen on an onn stick), so do the refresh right here.
+                val done = runBlocking {
+                    withTimeoutOrNull(WAIT_TIMEOUT_MS) {
+                        com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.runRefresh(ctx, force)
+                        true
+                    }
+                } ?: false
+                return Bundle().apply { putString(RESULT, if (done) "done" else "timeout") }
+            }
             if (start) {
-                com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.scheduleImmediate(requireNotNull(context), force)
+                com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.scheduleImmediate(ctx, force)
             }
             return Bundle().apply { putString(RESULT, if (start) "ok" else "recent") }
         }
