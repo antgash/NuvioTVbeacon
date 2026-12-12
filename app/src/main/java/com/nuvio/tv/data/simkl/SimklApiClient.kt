@@ -32,7 +32,7 @@ data class SimklApiRequest(
     val requiresAuthentication: Boolean = true,
     val retryPolicy: SimklRetryPolicy = SimklRetryPolicy.TRANSIENT_FAILURES,
     val scrobbleStopConflictIsSuccess: Boolean = false,
-    /** Sends [body] as `application/x-www-form-urlencoded` (Simkl's AUTH V2 `/oauth2/*` endpoints). */
+    /** Sends [body] as `application/x-www-form-urlencoded` (Simkl's AUTH V2 oauth2 endpoints). */
     val formBody: Boolean = false
 )
 
@@ -336,8 +336,10 @@ internal const val SIMKL_AUTH_LOG_TAG = "SimklAuth"
 /** Renew this long before the 7-day AUTH V2 access token runs out. */
 private const val SIMKL_REFRESH_MARGIN_MS = 24L * 60L * 60L * 1_000L
 
-internal fun SimklAuthorization.needsRefresh(nowEpochMs: Long): Boolean =
-    refreshToken != null && expiresAtEpochMs != null && nowEpochMs >= expiresAtEpochMs - SIMKL_REFRESH_MARGIN_MS
+internal fun SimklAuthorization.needsRefresh(nowEpochMs: Long): Boolean {
+    val expiresAt = expiresAtEpochMs ?: return false
+    return refreshToken != null && nowEpochMs >= expiresAt - SIMKL_REFRESH_MARGIN_MS
+}
 
 internal fun parseSimklOAuth2Tokens(json: Json, body: String, nowEpochMs: Long): SimklOAuth2Tokens? {
     val payload = runCatching { json.decodeFromString<SimklOAuth2TokenResponse>(body) }.getOrNull() ?: return null
