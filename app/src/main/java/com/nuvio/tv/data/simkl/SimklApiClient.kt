@@ -31,7 +31,9 @@ data class SimklApiRequest(
     val body: String = "",
     val requiresAuthentication: Boolean = true,
     val retryPolicy: SimklRetryPolicy = SimklRetryPolicy.TRANSIENT_FAILURES,
-    val scrobbleStopConflictIsSuccess: Boolean = false
+    val scrobbleStopConflictIsSuccess: Boolean = false,
+    /** Sends [body] as `application/x-www-form-urlencoded` (Simkl's AUTH V2 oauth2 endpoints). */
+    val formBody: Boolean = false
 )
 
 data class SimklRawHttpResponse(
@@ -68,6 +70,8 @@ class SimklApiClient(
     private val configuration: SimklApiConfiguration,
     private val authorization: () -> SimklAuthorization?,
     private val onUnauthorized: (SimklAuthorization) -> Unit,
+    /** Saves a renewed AUTH V2 token; answers the authorization to use, or null if it was not saved. */
+    private val onTokenRefreshed: (SimklAuthorization, SimklOAuth2Tokens) -> SimklAuthorization? = { _, _ -> null },
     private val nowEpochMs: () -> Long = System::currentTimeMillis,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val retryJitterMs: () -> Long = { Random.nextLong(RETRY_JITTER_BOUND_MS + 1L) }
@@ -111,7 +115,10 @@ class SimklApiClient(
             } else {
                 null
             }
-            val token = requestAuthorization?.accessToken
+            var currentAuthorization = requestAuthorization?.let { current ->
+                if (current.needsRefresh(nowEpochMs())) refreshAuthorization(current) ?: current else current
+            }
+            var refreshedAfterUnauthorized = false
             val maxAttempts = if (request.retryPolicy == SimklRetryPolicy.NEVER) 1 else MAX_ATTEMPTS
             var syncWriteLockRetried = false
             repeat(maxAttempts) { attempt ->
@@ -122,8 +129,9 @@ class SimklApiClient(
                             url = buildSimklApiUrl(configuration, request.path, request.query),
                             headers = simklRequestHeaders(
                                 configuration = configuration,
-                                accessToken = token,
-                                contentTypeJson = request.method != SimklHttpMethod.GET
+                                accessToken = currentAuthorization?.accessToken,
+                                contentTypeJson = request.method != SimklHttpMethod.GET && !request.formBody,
+                                contentTypeForm = request.formBody
                             ),
                             body = request.body
                         )
@@ -161,7 +169,16 @@ class SimklApiClient(
                     SimklResponseAction.SUCCESS -> return@withLock response.toApiResponse()
                     SimklResponseAction.SOFT_SUCCESS -> return@withLock response.toApiResponse(true)
                     SimklResponseAction.REAUTHENTICATE -> {
-                        requestAuthorization?.let(onUnauthorized)
+                        val expired = currentAuthorization
+                        if (expired?.refreshToken != null && !refreshedAfterUnauthorized && attempt < maxAttempts - 1) {
+                            refreshedAfterUnauthorized = true
+                            val renewed = refreshAuthorization(expired)
+                            if (renewed != null) {
+                                currentAuthorization = renewed
+                                return@repeat
+                            }
+                        }
+                        currentAuthorization?.let(onUnauthorized)
                         throw response.toApiException(json)
                     }
                     SimklResponseAction.FAIL -> throw response.toApiException(json)
@@ -183,6 +200,39 @@ class SimklApiClient(
             }
             error("Simkl request loop completed without a response")
         }
+    }
+
+    /**
+     * Renews an AUTH V2 access token with its refresh token. Runs inside the request lock, so it talks
+     * to the engine directly. Answers null when Simkl refuses or cannot be reached.
+     */
+    private suspend fun refreshAuthorization(current: SimklAuthorization): SimklAuthorization? {
+        val refreshToken = current.refreshToken ?: return null
+        val response = try {
+            executeRateLimited(SimklHttpMethod.POST) {
+                engine.execute(
+                    method = SimklHttpMethod.POST.name,
+                    url = buildSimklApiUrl(configuration, SIMKL_OAUTH2_TOKEN_PATH),
+                    headers = simklRequestHeaders(configuration, contentTypeForm = true),
+                    body = simklFormBody(
+                        "grant_type" to "refresh_token",
+                        "client_id" to configuration.clientId,
+                        "refresh_token" to refreshToken
+                    )
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Log.w(SIMKL_AUTH_LOG_TAG, "Simkl token refresh failed to send", error)
+            return null
+        }
+        if (response.status !in 200..299) {
+            Log.w(SIMKL_AUTH_LOG_TAG, "Simkl token refresh refused: HTTP ${response.status}")
+            return null
+        }
+        val tokens = parseSimklOAuth2Tokens(json, response.body, nowEpochMs()) ?: return null
+        return onTokenRefreshed(current, tokens)
     }
 
     private suspend fun <T> executeRateLimited(
@@ -276,6 +326,39 @@ fun simklSyncResponseLogMessage(
         "queryKeys=$queryKeys status=${response.status} attempt=$attempt " +
         "contentType=$contentType bodyChars=${response.body.length}"
 }
+
+/** A token answer from Simkl's AUTH V2 `/oauth2/token`, with the expiry turned into a clock time. */
+data class SimklOAuth2Tokens(
+    val accessToken: String,
+    val refreshToken: String?,
+    val expiresAtEpochMs: Long?
+)
+
+internal const val SIMKL_OAUTH2_TOKEN_PATH = "/oauth2/token"
+internal const val SIMKL_AUTH_LOG_TAG = "SimklAuth"
+
+/** Renew this long before the 7-day AUTH V2 access token runs out. */
+private const val SIMKL_REFRESH_MARGIN_MS = 24L * 60L * 60L * 1_000L
+
+internal fun SimklAuthorization.needsRefresh(nowEpochMs: Long): Boolean {
+    val expiresAt = expiresAtEpochMs ?: return false
+    return refreshToken != null && nowEpochMs >= expiresAt - SIMKL_REFRESH_MARGIN_MS
+}
+
+internal fun parseSimklOAuth2Tokens(json: Json, body: String, nowEpochMs: Long): SimklOAuth2Tokens? {
+    val payload = runCatching { json.decodeFromString<SimklOAuth2TokenResponse>(body) }.getOrNull() ?: return null
+    val accessToken = payload.accessToken?.trim()?.takeIf(String::isNotBlank) ?: return null
+    return SimklOAuth2Tokens(
+        accessToken = accessToken,
+        refreshToken = payload.refreshToken?.trim()?.takeIf(String::isNotBlank),
+        expiresAtEpochMs = payload.expiresIn?.takeIf { it > 0L }?.let { nowEpochMs + it * 1_000L }
+    )
+}
+
+internal fun simklFormBody(vararg fields: Pair<String, String>): String =
+    fields.joinToString("&") { (key, value) ->
+        java.net.URLEncoder.encode(key, "UTF-8") + "=" + java.net.URLEncoder.encode(value, "UTF-8")
+    }
 
 private fun SimklRawHttpResponse.toApiResponse(isSoftSuccess: Boolean = false): SimklApiResponse =
     SimklApiResponse(status, body, headers, isSoftSuccess)
