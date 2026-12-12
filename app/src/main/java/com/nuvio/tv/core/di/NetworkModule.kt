@@ -236,6 +236,14 @@ object NetworkModule {
                 scope = authorization.scope,
                 expectedAccessToken = authorization.accessToken
             )
+        },
+        onTokenRefreshed = { previous, tokens ->
+            storage.saveRefreshedAuthorization(
+                previous = previous,
+                accessToken = tokens.accessToken,
+                refreshToken = tokens.refreshToken,
+                expiresAtEpochMs = tokens.expiresAtEpochMs
+            )
         }
     )
 
