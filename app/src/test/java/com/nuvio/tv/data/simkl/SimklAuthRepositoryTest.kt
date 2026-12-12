@@ -14,6 +14,7 @@ class SimklAuthRepositoryTest {
     @Test
     fun `pin creation persists documented session fields`() = runTest {
         val harness = Harness(
+            V1_CLIENT_REJECTED,
             response(
                 200,
                 """{"result":"OK","device_code":"DEVICE_CODE","user_code":"A1B2C","verification_uri":"https://simkl.com/pin","expires_in":900,"interval":5}"""
@@ -27,7 +28,138 @@ class SimklAuthRepositoryTest {
         assertEquals(900_000L, session.expiresAtEpochMs)
         assertEquals(5, session.intervalSeconds)
         assertEquals(SimklConnectionMode.AWAITING_APPROVAL, harness.storage.state.value.mode)
-        assertFalse("Authorization" in harness.engine.requests.single().headers)
+        assertNull(session.deviceCode)
+        assertEquals("POST", harness.engine.requests[0].method)
+        assertTrue(harness.engine.requests[0].url.contains("/oauth2/device"))
+        assertEquals("GET", harness.engine.requests[1].method)
+        assertTrue(harness.engine.requests[1].url.contains("/oauth/pin"))
+        assertFalse("Authorization" in harness.engine.requests.last().headers)
+    }
+
+    @Test
+    fun `auth v2 client starts the device sign-in`() = runTest {
+        val harness = Harness(
+            response(
+                200,
+                """{"device_code":"dev-123","user_code":"ABCD-EFGH","verification_uri":"https://simkl.com/pin","verification_uri_complete":"https://simkl.com/pin/ABCD-EFGH","expires_in":900,"interval":5}"""
+            )
+        )
+
+        val session = harness.repository.startPinAuth()
+
+        assertEquals("ABCD-EFGH", session.userCode)
+        assertEquals("dev-123", session.deviceCode)
+        assertEquals("https://simkl.com/pin/ABCD-EFGH", session.verificationUriComplete)
+        assertEquals(900_000L, session.expiresAtEpochMs)
+        val request = harness.engine.requests.single()
+        assertEquals("POST", request.method)
+        assertTrue(request.url.contains("/oauth2/device"))
+        assertEquals("application/x-www-form-urlencoded", request.headers["Content-Type"])
+        assertTrue(request.body.contains("client_id=client-id"))
+        assertTrue(request.body.contains("scope=media%3Aread+media%3Awrite"))
+    }
+
+    @Test
+    fun `auth v2 pending poll keeps the device session`() = runTest {
+        val harness = Harness(response(400, """{"error":"authorization_pending"}"""))
+        harness.storage.savePinSession(deviceSession())
+
+        assertEquals(SimklPinPollResult.Pending, harness.repository.pollPin())
+        assertEquals("dev-123", harness.storage.state.value.pinSession?.deviceCode)
+        assertEquals(1, harness.engine.requests.size)
+        assertTrue(harness.engine.requests.single().body.contains("device_code=dev-123"))
+    }
+
+    @Test
+    fun `auth v2 slow down widens the poll interval`() = runTest {
+        val harness = Harness(response(400, """{"error":"slow_down"}"""))
+        harness.storage.savePinSession(deviceSession())
+
+        assertEquals(SimklPinPollResult.Pending, harness.repository.pollPin())
+        assertEquals(10, harness.storage.state.value.pinSession?.intervalSeconds)
+    }
+
+    @Test
+    fun `auth v2 expired device code ends the sign-in`() = runTest {
+        val harness = Harness(response(400, """{"error":"expired_token"}"""))
+        harness.storage.savePinSession(deviceSession())
+
+        assertEquals(SimklPinPollResult.Expired, harness.repository.pollPin())
+        assertNull(harness.storage.state.value.pinSession)
+    }
+
+    @Test
+    fun `auth v2 approval stores access and refresh tokens`() = runTest {
+        val harness = Harness(
+            response(
+                200,
+                """{"access_token":"simkl_at_one","token_type":"Bearer","expires_in":604800,"refresh_token":"simkl_rt_one","scope":"media:read media:write"}"""
+            ),
+            response(200, """{"user":{"name":"viewer"},"account":{"id":42}}""")
+        )
+        harness.storage.savePinSession(deviceSession())
+
+        assertEquals(SimklPinPollResult.Authorized, harness.repository.pollPin())
+
+        val authorization = harness.storage.authorization()
+        assertEquals("simkl_at_one", authorization?.accessToken)
+        assertEquals("simkl_rt_one", authorization?.refreshToken)
+        assertEquals(604_800_000L, authorization?.expiresAtEpochMs)
+        assertEquals("viewer", harness.storage.state.value.username)
+        assertEquals("Bearer simkl_at_one", harness.engine.requests.last().headers["Authorization"])
+    }
+
+    @Test
+    fun `expired auth v2 token is renewed and the request retried`() = runTest {
+        val harness = Harness(
+            response(401, """{"error":"invalid_token"}"""),
+            response(200, """{"access_token":"simkl_at_two","expires_in":604800,"refresh_token":"simkl_rt_one"}"""),
+            response(200, """{"user":{"name":"viewer"},"account":{"id":42}}""")
+        )
+        harness.storage.completeOAuth2Authorization(
+            "simkl_at_one", "simkl_rt_one", 604_800_000L, harness.storage.currentScope()
+        )
+
+        assertEquals("viewer", harness.repository.refreshUserSettings())
+
+        assertEquals("simkl_at_two", harness.storage.accessToken())
+        assertTrue(harness.storage.state.value.isAuthenticated)
+        assertTrue(harness.engine.requests[1].body.contains("grant_type=refresh_token"))
+        assertTrue(harness.engine.requests[1].body.contains("refresh_token=simkl_rt_one"))
+        assertEquals("Bearer simkl_at_two", harness.engine.requests[2].headers["Authorization"])
+    }
+
+    @Test
+    fun `auth v2 token close to expiry is renewed before the request`() = runTest {
+        val harness = Harness(
+            response(200, """{"access_token":"simkl_at_two","expires_in":604800}"""),
+            response(200, """{"user":{"name":"viewer"},"account":{"id":42}}""")
+        )
+        harness.storage.completeOAuth2Authorization(
+            "simkl_at_one", "simkl_rt_one", 3_600_000L, harness.storage.currentScope()
+        )
+
+        harness.repository.refreshUserSettings()
+
+        assertEquals("simkl_at_two", harness.storage.accessToken())
+        assertEquals("simkl_rt_one", harness.storage.authorization()?.refreshToken)
+        assertEquals("Bearer simkl_at_two", harness.engine.requests[1].headers["Authorization"])
+    }
+
+    @Test
+    fun `refused auth v2 renewal signs the account out`() = runTest {
+        val harness = Harness(
+            response(401, """{"error":"invalid_token"}"""),
+            response(400, """{"error":"invalid_grant"}""")
+        )
+        harness.storage.completeOAuth2Authorization(
+            "simkl_at_one", "simkl_rt_one", 604_800_000L, harness.storage.currentScope()
+        )
+
+        assertThrows(SimklApiException::class.java) {
+            kotlinx.coroutines.runBlocking { harness.repository.refreshUserSettings() }
+        }
+        assertFalse(harness.storage.state.value.isAuthenticated)
     }
 
     @Test
@@ -187,6 +319,14 @@ class SimklAuthRepositoryTest {
                     expectedAccessToken = authorization.accessToken
                 )
             },
+            onTokenRefreshed = { previous, tokens ->
+                storage.saveRefreshedAuthorization(
+                    previous,
+                    tokens.accessToken,
+                    tokens.refreshToken,
+                    tokens.expiresAtEpochMs
+                )
+            },
             nowEpochMs = { now },
             sleep = { now += it },
             retryJitterMs = { 0L }
@@ -206,8 +346,35 @@ class SimklAuthRepositoryTest {
         override fun isCurrent(scope: SimklAuthScope): Boolean = scope == currentScope()
 
         override fun authorization(): SimklAuthorization? {
-            val token = currentProfile().token ?: return null
-            return SimklAuthorization(currentScope(), token)
+            val profile = currentProfile()
+            val token = profile.token ?: return null
+            return SimklAuthorization(currentScope(), token, profile.refreshToken, profile.expiresAt)
+        }
+
+        override fun completeOAuth2Authorization(
+            accessToken: String,
+            refreshToken: String?,
+            expiresAtEpochMs: Long?,
+            scope: SimklAuthScope
+        ): Boolean = completePinAuthorization(accessToken, scope).also { saved ->
+            if (saved) {
+                currentProfile().refreshToken = refreshToken
+                currentProfile().expiresAt = expiresAtEpochMs
+            }
+        }
+
+        override fun saveRefreshedAuthorization(
+            previous: SimklAuthorization,
+            accessToken: String,
+            refreshToken: String?,
+            expiresAtEpochMs: Long?
+        ): SimklAuthorization? {
+            val profile = currentProfile()
+            if (previous.scope != currentScope() || previous.accessToken != profile.token) return null
+            profile.token = accessToken
+            profile.refreshToken = refreshToken ?: profile.refreshToken
+            profile.expiresAt = expiresAtEpochMs
+            return authorization()
         }
 
         override fun savePinSession(session: SimklPinSession, scope: SimklAuthScope): Boolean =
@@ -261,6 +428,8 @@ class SimklAuthRepositoryTest {
             val profile = currentProfile()
             if (expectedAccessToken != null && profile.token != expectedAccessToken) return false
             profile.token = null
+            profile.refreshToken = null
+            profile.expiresAt = null
             profile.state = SimklAuthState(error = error)
             generation += 1L
             publish()
@@ -307,6 +476,8 @@ class SimklAuthRepositoryTest {
 
         private data class StoredProfile(
             var token: String? = null,
+            var refreshToken: String? = null,
+            var expiresAt: Long? = null,
             var state: SimklAuthState = SimklAuthState()
         )
     }
@@ -342,5 +513,20 @@ class SimklAuthRepositoryTest {
         intervalSeconds = 5
     )
 
+    private fun deviceSession() = SimklPinSession(
+        userCode = "ABCD-EFGH",
+        verificationUri = "https://simkl.com/pin",
+        expiresAtEpochMs = 900_000L,
+        intervalSeconds = 5,
+        deviceCode = "dev-123"
+    )
+
     private fun response(status: Int, body: String = "") = SimklRawHttpResponse(status, body)
+
+    private companion object {
+        val V1_CLIENT_REJECTED = SimklRawHttpResponse(
+            401,
+            """{"error":"invalid_client","error_description":"This client_id is not enabled for OAuth 2.0"}"""
+        )
+    }
 }

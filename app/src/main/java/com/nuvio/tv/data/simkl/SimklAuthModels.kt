@@ -23,7 +23,11 @@ data class SimklPinSession(
     val userCode: String,
     val verificationUri: String,
     val expiresAtEpochMs: Long,
-    val intervalSeconds: Int
+    val intervalSeconds: Int,
+    /** Set when the code came from Simkl's AUTH V2 device sign-in; null for the older V1 PIN sign-in. */
+    val deviceCode: String? = null,
+    /** AUTH V2 only: the sign-in page with the code already filled in, used for the QR code. */
+    val verificationUriComplete: String? = null
 )
 
 data class SimklAuthState(
@@ -90,6 +94,27 @@ internal data class SimklPinResponse(
     @SerialName("expires_in") val expiresIn: Long? = null,
     val interval: Int? = null,
     @SerialName("access_token") val accessToken: String? = null
+)
+
+/** Simkl AUTH V2 device sign-in answer (`POST /oauth2/device`). */
+@Serializable
+internal data class SimklDeviceCodeResponse(
+    @SerialName("device_code") val deviceCode: String? = null,
+    @SerialName("user_code") val userCode: String? = null,
+    @SerialName("verification_uri") val verificationUri: String? = null,
+    @SerialName("verification_uri_complete") val verificationUriComplete: String? = null,
+    @SerialName("expires_in") val expiresIn: Long? = null,
+    val interval: Int? = null
+)
+
+/** Simkl AUTH V2 token answer (`POST /oauth2/token`). */
+@Serializable
+internal data class SimklOAuth2TokenResponse(
+    @SerialName("access_token") val accessToken: String? = null,
+    @SerialName("refresh_token") val refreshToken: String? = null,
+    @SerialName("expires_in") val expiresIn: Long? = null,
+    @SerialName("token_type") val tokenType: String? = null,
+    val scope: String? = null
 )
 
 @Serializable
