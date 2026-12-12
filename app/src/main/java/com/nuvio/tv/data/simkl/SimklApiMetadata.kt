@@ -29,7 +29,8 @@ fun buildSimklApiUrl(
 fun simklRequestHeaders(
     configuration: SimklApiConfiguration,
     accessToken: String? = null,
-    contentTypeJson: Boolean = false
+    contentTypeJson: Boolean = false,
+    contentTypeForm: Boolean = false
 ): Map<String, String> = buildMap {
     put("User-Agent", "$SIMKL_USER_AGENT_APP_NAME/${configuration.appVersion}")
     put("Accept", "application/json")
@@ -37,6 +38,7 @@ fun simklRequestHeaders(
         put("Authorization", "Bearer $token")
     }
     if (contentTypeJson) put("Content-Type", "application/json")
+    if (contentTypeForm) put("Content-Type", SIMKL_FORM_CONTENT_TYPE)
 }
 
 fun defaultSimklApiConfiguration(): SimklApiConfiguration = SimklApiConfiguration(
@@ -47,3 +49,5 @@ fun defaultSimklApiConfiguration(): SimklApiConfiguration = SimklApiConfiguratio
 
 private val SIMKL_REQUIRED_QUERY_KEYS = setOf("client_id", "app-name", "app-version")
 private const val SIMKL_USER_AGENT_APP_NAME = "NuvioTV"
+
+internal const val SIMKL_FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
