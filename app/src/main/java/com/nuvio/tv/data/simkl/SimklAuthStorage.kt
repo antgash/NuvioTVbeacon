@@ -9,7 +9,10 @@ data class SimklAuthScope(
 
 data class SimklAuthorization(
     val scope: SimklAuthScope,
-    val accessToken: String
+    val accessToken: String,
+    /** AUTH V2 only: renews the 7-day access token. Null for V1 tokens, which do not expire. */
+    val refreshToken: String? = null,
+    val expiresAtEpochMs: Long? = null
 )
 
 interface SimklAuthStorage {
@@ -25,6 +28,23 @@ interface SimklAuthStorage {
         scope: SimklAuthScope = currentScope()
     ): Boolean
     fun completePinAuthorization(token: String, scope: SimklAuthScope): Boolean
+    /** Saves an AUTH V2 sign-in: the access token plus the refresh token that keeps it alive. */
+    fun completeOAuth2Authorization(
+        accessToken: String,
+        refreshToken: String?,
+        expiresAtEpochMs: Long?,
+        scope: SimklAuthScope
+    ): Boolean = completePinAuthorization(accessToken, scope)
+    /**
+     * Swaps in a renewed AUTH V2 access token, only if [previous] is still the stored sign-in.
+     * Answers the authorization to use from now on, or null when nothing was saved.
+     */
+    fun saveRefreshedAuthorization(
+        previous: SimklAuthorization,
+        accessToken: String,
+        refreshToken: String?,
+        expiresAtEpochMs: Long?
+    ): SimklAuthorization? = null
     fun saveIdentity(
         username: String?,
         accountId: Long?,
