@@ -408,6 +408,7 @@ open class MainActivity : ComponentActivity() {
         }
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        com.nuvio.tv.beacon.RecentsCard.apply(this)
         isFirstResumeAfterCreate = true
         window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
 
