@@ -1,0 +1,31 @@
+name: Release to everyone
+
+# Publishes the newest test build of each channel (made by beacon-build.yml as "test-<version>") under its real
+# version, so Nuvio Beacon's own updater and beacon's Download Nuvio Beacon row offer it to everyone: the stable
+# one as this repo's latest release, the beta one as a pre-release. The test build itself is then removed.
+# Run it by hand (Actions > Release to everyone > Run workflow).
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Which channel to release"
+        type: choice
+        options: [both, stable, beta]
+        default: both
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beacon-build   # never at the same time as a build
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release the test builds
+        run: bash .github/scripts/release-test-builds.sh "${{ inputs.channel }}"
