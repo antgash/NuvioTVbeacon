@@ -8,6 +8,11 @@ name: Build beacon Nuvio
 # the stable build takes our changes from the `beacon-stable` branch instead (the same changes, adapted to that
 # stable release). Once Nuvio ships a stable release that contains our base, `beacon` is used for both channels.
 # Stable releases are this repo's "latest" release (what first-time installs get); betas are pre-releases.
+#
+# Test builds: every build is first published as a test build, tag "test-<version>", a pre-release whose tag and
+# title Nuvio Beacon's updater can't read as a version, so it never offers it (on either channel). Only a TV with
+# beacon's hidden Test builds switch on sees it, through beacon's Download Nuvio Beacon row. "Release to everyone"
+# (release.yml) later publishes the tested build under its real version for everyone.
 on:
   schedule:
     - cron: "17 */6 * * *"   # every 6 hours
@@ -94,7 +99,8 @@ jobs:
                       continue
                   source = "beacon-stable"
               sha = os.environ["STABLE_SHA" if source == "beacon-stable" else "BEACON_SHA"]
-              mine = [o for o in ours if o["tag_name"].startswith(base + "+beacon.")]
+              # test builds ("test-<version>") count too, so build numbers never repeat
+              mine = [o for o in ours if o["tag_name"].removeprefix("test-").startswith(base + "+beacon.")]
               nums = [int(o["tag_name"].rsplit(".", 1)[1]) for o in mine if o["tag_name"].rsplit(".", 1)[1].isdigit()]
               built = any(sha in (o.get("body") or "") for o in mine)
               if built and not rebuild: continue
@@ -216,22 +222,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER="${{ matrix.target.version }}"
+          TAG="test-$VER"
           mapfile -t apks < <(find app/build/outputs/apk/full/release -maxdepth 1 -name '*.apk' | sort)
           [ ${#apks[@]} -gt 0 ] || { echo "No APKs were built" >&2; exit 1; }
-          git tag -f "$VER"
-          git push --force origin "refs/tags/$VER"   # replaces a tag left by a run that failed after pushing it
+          git tag -f "$TAG"
+          git push --force origin "refs/tags/$TAG"   # replaces a tag left by a run that failed after pushing it
           if [ "${{ matrix.target.prerelease }}" = "true" ]; then CHANNEL="Beta"; else CHANNEL="Stable"; fi
-          args=(--verify-tag --title "Nuvio $VER" --notes "$CHANNEL: official Nuvio ${{ matrix.target.tag }} with this fork's changes (${{ matrix.target.source || 'beacon' }} ${{ steps.apply.outputs.beacon_sha }}). Installs next to official Nuvio as $BEACON_APP_ID.")
-          if [ "${{ matrix.target.prerelease }}" = "true" ]; then args+=(--prerelease --latest=false); else args+=(--latest); fi
-          gh release create "$VER" "${apks[@]}" --repo "$GITHUB_REPOSITORY" "${args[@]}"
+          args=(--verify-tag --prerelease --latest=false --title "Test build: Nuvio $VER" --notes "Test build ($CHANNEL), not released to everyone yet. $CHANNEL: official Nuvio ${{ matrix.target.tag }} with this fork's changes (${{ matrix.target.source || 'beacon' }} ${{ steps.apply.outputs.beacon_sha }}). Installs next to official Nuvio as $BEACON_APP_ID.")
+          gh release create "$TAG" "${apks[@]}" --repo "$GITHUB_REPOSITORY" "${args[@]}"
 
-      - name: Keep the newest 6 betas and 3 stable releases
+      - name: Keep the newest 6 test builds, 6 betas and 3 stable releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Each channel is trimmed on its own, so a run of beta rebuilds never removes the stable release.
+          # Each kind is trimmed on its own, so a run of test builds never removes a released build.
           gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt,isPrerelease \
-            --jq '(map(select(.isPrerelease)) | sort_by(.createdAt) | reverse | .[6:][].tagName),
+            --jq '(map(select(.tagName | startswith("test-"))) | sort_by(.createdAt) | reverse | .[6:][].tagName),
+                  (map(select(.isPrerelease and (.tagName | startswith("test-") | not))) | sort_by(.createdAt) | reverse | .[6:][].tagName),
                   (map(select(.isPrerelease | not)) | sort_by(.createdAt) | reverse | .[3:][].tagName)' | while read -r t; do
             gh release delete "$t" --repo "$GITHUB_REPOSITORY" -y --cleanup-tag || true
           done
