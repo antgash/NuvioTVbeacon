@@ -1660,6 +1660,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                         if (tryServerFallback()) {
                             return
                         }
+                        // Nuvio Beacon: a stream that stops mid-way carries on in the other player.
+                        if (tryBeaconEngineSwitchMidPlayback(detailedError)) {
+                            return
+                        }
 
                         if (rebufferStartedAtMs != 0L) {
                             val lastRebufferMs = (SystemClock.elapsedRealtime() - rebufferStartedAtMs).coerceAtLeast(0L)
