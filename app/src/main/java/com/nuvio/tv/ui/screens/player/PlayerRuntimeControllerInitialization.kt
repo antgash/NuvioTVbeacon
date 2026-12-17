@@ -1785,6 +1785,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                         if (tryServerFallback()) {
                             return
                         }
+                        // Nuvio Beacon: a stream that stops mid-way carries on in the other player first.
+                        if (!audioDrmFailure && !permanentUsenetFailure &&
+                            tryBeaconEngineSwitchMidPlayback(detailedError)
+                        ) return
                         if (!audioDrmFailure && tryNextStream(detailedError)) return
 
                         if (rebufferStartedAtMs != 0L) {
