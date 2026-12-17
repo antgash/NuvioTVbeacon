@@ -15,7 +15,9 @@ internal fun PlayerRuntimeController.maybeAutoSwitchInternalPlayerOnStartupError
     force: Boolean = false
 ): Boolean {
     if (!allowEngineFailover) return false
-    if (!autoSwitchInternalPlayerOnErrorEnabled && !force) return false
+    // Nuvio Beacon: switching player on error is always on (the setting is ignored), once per stream, so a stream
+    // the other engine already played or failed on never bounces back.
+    if (engineSwitchedForUrl == currentStreamUrl) return false
     if (startupEngineFailoverTriggered) return false
     if (!isStartupPhaseForEngineFailover()) return false
 
@@ -78,6 +80,32 @@ internal fun PlayerRuntimeController.maybeAutoSwitchInternalPlayerOnStartupError
         _uiState.update { state -> state.copy(showPlayerEngineSwitchInfo = false) }
     }
 
+    return true
+}
+
+/**
+ * Nuvio Beacon: a stream that fails after it has started playing (once the automatic retries have given up) is
+ * carried on in the other player from where it stopped, instead of stopping on the error screen. Once per stream.
+ */
+internal fun PlayerRuntimeController.tryBeaconEngineSwitchMidPlayback(detailedError: String): Boolean {
+    if (isInBackground || isReleasingPlayer) return false
+    if (!hasRenderedFirstFrame) return false
+    if (currentStreamUrl.isBlank() || engineSwitchedForUrl == currentStreamUrl) return false
+    val targetEngine = when (currentInternalPlayerEngine) {
+        InternalPlayerEngine.EXOPLAYER -> InternalPlayerEngine.MVP_PLAYER
+        InternalPlayerEngine.MVP_PLAYER -> InternalPlayerEngine.EXOPLAYER
+        InternalPlayerEngine.AUTO -> if (mpvView != null) InternalPlayerEngine.EXOPLAYER else InternalPlayerEngine.MVP_PLAYER
+    }
+    if (targetEngine == InternalPlayerEngine.MVP_PLAYER && clearKeysNeedExoPlayer) return false
+    // A failed engine can report 0: fall back to where the timeline last was.
+    val reportedMs = currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: 0L
+    val timelineMs = playbackTimeline.value.currentPosition.coerceAtLeast(0L)
+    if (reportedMs <= 0L && timelineMs > 0L) {
+        pendingResumeProgress = null
+        _uiState.update { it.copy(pendingSeekPosition = timelineMs) }
+    }
+    Log.w(PlayerRuntimeController.TAG, "Playback error mid-stream; carrying on in $targetEngine: ${detailedError.take(160)}")
+    switchToInternalPlayerEngine(targetEngine, reason = "beacon-midplayback-failover")
     return true
 }
 
