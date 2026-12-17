@@ -369,6 +369,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                             continue
                         }
                         if (!maybeAutoSwitchInternalPlayerOnStartupError(failure, allowEngineFailover = true) &&
+                            !tryBeaconEngineSwitchMidPlayback(failure) &&
                             !tryNextStream(failure)
                         ) {
                             cancelNextEpisodeAutoPlayOnFatalError()
