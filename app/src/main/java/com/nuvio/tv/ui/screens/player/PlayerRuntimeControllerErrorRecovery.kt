@@ -590,6 +590,7 @@ internal fun PlayerRuntimeController.tryParsingErrorProbeFallback(
                 return@launch
             }
             val userFacingError = error.toDisplayMessage(context)
+            if (tryBeaconEngineSwitchMidPlayback(detailedError)) return@launch
             if (tryNextStream(userFacingError)) return@launch
             _uiState.update {
                 it.copy(
