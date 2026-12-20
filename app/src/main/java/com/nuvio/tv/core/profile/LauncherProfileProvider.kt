@@ -12,6 +12,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.FileNotFoundException
@@ -42,6 +43,11 @@ import java.io.FileNotFoundException
  * - `call("default_badges", "on" | "off", null)` — beacon's Screensaver > Badges switch: whether profiles without a
  *   badge link of their own show the bundled Slate badges (on until told otherwise). Returns `result` `ok`.
  *
+ * - `call("ambient_slides", null, extras)` — beacon's screensaver: the titles Nuvio's own Ambient Mode shows (the
+ *   active profile's chosen catalogs, or the hero catalogs), as JSON in `json`:
+ *   `{"enabled":bool,"slides":[{"id","title","backdrop","logo","genres":[...]}]}`. Kept for 30 minutes; extra
+ *   `force` loads afresh.
+ *
  * Only names, colours and avatars are exposed: no account details, tokens or watch data.
  */
 class LauncherProfileProvider : ContentProvider() {
@@ -52,7 +58,17 @@ class LauncherProfileProvider : ContentProvider() {
         fun launcherProfileBridge(): LauncherProfileBridge
     }
 
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface AmbientEntryPoint {
+        fun ambientSlideLoader(): com.nuvio.tv.ui.screens.ambient.AmbientSlideLoader
+        fun ambientModeDataStore(): com.nuvio.tv.data.local.AmbientModeDataStore
+    }
+
     companion object {
+        const val METHOD_AMBIENT = "ambient_slides"
+        private const val AMBIENT_KEEP_MS = 30L * 60_000L
+        @Volatile private var ambientCache: Triple<String, Long, String>? = null   // catalog keys + profile, time, json
         const val METHOD_SWITCH = "switch_profile"
         const val METHOD_CW_REMOVE = "cw_remove"
         const val METHOD_CW_WATCHED = "cw_mark_watched"
@@ -160,6 +176,13 @@ class LauncherProfileProvider : ContentProvider() {
             }
             return Bundle().apply { putString(RESULT, if (start) "ok" else "recent") }
         }
+        if (method == METHOD_AMBIENT) {
+            val json = runBlocking { withTimeoutOrNull(30_000) { ambientJson(extras?.getBoolean("force", false) == true) } }
+            return Bundle().apply {
+                putString(RESULT, if (json != null) "ok" else "failed")
+                if (json != null) putString("json", json)
+            }
+        }
         if (method == METHOD_COLLECTIONS) {
             val json = runBlocking {
                 withTimeoutOrNull(15_000) {
@@ -222,4 +245,29 @@ class LauncherProfileProvider : ContentProvider() {
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+
+    /** beacon: Nuvio's Ambient Mode titles for the active profile (see the class comment). */
+    private suspend fun ambientJson(force: Boolean): String {
+        val ep = EntryPointAccessors.fromApplication(requireNotNull(context).applicationContext, AmbientEntryPoint::class.java)
+        val settings = ep.ambientModeDataStore().settings.first()
+        val sig = settings.catalogKeys.joinToString(",") + "|" + entryPoint.launcherProfileBridge().snapshot().activeId
+        val cached = ambientCache
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && cached != null && cached.first == sig && now - cached.second < AMBIENT_KEEP_MS) return cached.third
+        val slides = ep.ambientSlideLoader().load(settings.catalogKeys)
+        val arr = org.json.JSONArray()
+        for (s in slides) arr.put(org.json.JSONObject().apply {
+            put("id", s.id)
+            put("title", s.title)
+            put("backdrop", s.backdropUrl)
+            s.logoUrl?.let { put("logo", it) }
+            put("genres", org.json.JSONArray(s.genres))
+        })
+        val json = org.json.JSONObject().apply {
+            put("enabled", settings.enabled)
+            put("slides", arr)
+        }.toString()
+        if (slides.isNotEmpty()) ambientCache = Triple(sig, now, json)
+        return json
+    }
 }
