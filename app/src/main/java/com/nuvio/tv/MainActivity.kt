@@ -333,6 +333,9 @@ open class MainActivity : ComponentActivity() {
 
     private val pendingDeepLinkUrl = MutableStateFlow<String?>(null)
     private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)
+    // beacon: the cold-launch title (Continue watching / beacon Home) must open only once. The nav
+    // graph is rebuilt on every profile switch, which re-ran the launch effect and replayed the title.
+    private var coldLaunchHandled = false
 
     private lateinit var jankStats: JankStats
 
@@ -967,7 +970,8 @@ open class MainActivity : ComponentActivity() {
 
                     // Navigate to content when launched from the Continue Watching channel row.
                     LaunchedEffect(navController) {
-                        if (launchContentId != null && launchContentType != null && layoutChosen) {
+                        if (!coldLaunchHandled && launchContentId != null && launchContentType != null && layoutChosen) {
+                            coldLaunchHandled = true
                             if (launchMode == "stream" && launchVideoId != null && launchName != null) {
                                 navController.navigate(
                                     Screen.Stream.createRoute(
