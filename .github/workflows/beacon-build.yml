@@ -84,6 +84,11 @@ jobs:
           picks = [r for r in (stable, beta) if r]
           if stable and beta and key(beta["tag_name"]) < key(stable["tag_name"]):
               picks = [stable]   # no beta newer than the stable release
+          # Anthony (Dec 20 2026): stable only once Nuvio ships stable 1.2.0. Beta-channel users then move onto
+          # the stable line by themselves (Nuvio's beta channel also offers newer stable releases).
+          STABLE_ONLY_FROM = "1.2.0"
+          if any(not is_beta(r) and key(r["tag_name"]) >= key(STABLE_ONLY_FROM) for r in up):
+              picks = [stable] if stable else []
           ours = json.load(open("ours.json"))
           rebuild = os.environ.get("REBUILD") == "true"
           def has_our_base(tag):
