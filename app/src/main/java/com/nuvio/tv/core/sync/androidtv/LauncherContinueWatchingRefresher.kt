@@ -191,15 +191,31 @@ class LauncherContinueWatchingRefresher @Inject constructor(
         }
         val inProgressIds = keptInProgress.mapTo(mutableSetOf()) { it.contentId }
 
-        val newInProgress = keptInProgress.map { p -> p.toCached(oldInProgress) }
-
         val oldNextUpByContent = oldNextUp.associateBy { it.contentId }
         val newNextUp = mutableListOf<CachedNextUpItem>()
         var lookups = 0
+
+        val newInProgress = keptInProgress.map { p ->
+            val cached = p.toCached(oldInProgress)
+            if (realTitleOrNull(cached.name, p.contentId) != null) return@map cached
+            // The tracker only knew the ID: use the title shown before, else ask the add-ons.
+            val title = oldInProgress.firstOrNull { it.contentId == p.contentId }
+                ?.let { realTitleOrNull(it.name, p.contentId) }
+                ?: oldNextUpByContent[p.contentId]?.let { realTitleOrNull(it.name, p.contentId) }
+                ?: if (lookups < MAX_NEXT_UP_LOOKUPS) {
+                    lookups++
+                    resolveMeta(p)?.let { realTitleOrNull(it.name, p.contentId) }
+                } else null
+            if (title != null) cached.copy(name = title) else cached
+        }
+
         for (seed in latestSeeds) {
             if (seed.contentId in inProgressIds) continue
             val old = oldNextUpByContent[seed.contentId]
-            if (old != null && old.seedSeason == seed.season && old.seedEpisode == seed.episode) {
+            // A card saved with an ID for a title is looked up again, so it doesn't stay that way.
+            if (old != null && old.seedSeason == seed.season && old.seedEpisode == seed.episode &&
+                realTitleOrNull(old.name, seed.contentId) != null
+            ) {
                 newNextUp += old   // same episode as before, nothing to look up
                 continue
             }
@@ -239,7 +255,7 @@ class LauncherContinueWatchingRefresher @Inject constructor(
         return CachedNextUpItem(
             contentId = seed.contentId,
             contentType = seed.contentType,
-            name = seed.name.trim().takeIf { it.isNotEmpty() } ?: meta.name.takeIf { it.isNotBlank() } ?: seed.contentId,
+            name = realTitleOrNull(seed.name, seed.contentId) ?: meta.name.takeIf { it.isNotBlank() } ?: seed.contentId,
             poster = seed.poster ?: meta.poster,
             backdrop = seed.backdrop ?: meta.backdropUrl,
             logo = seed.logo ?: meta.logo,
