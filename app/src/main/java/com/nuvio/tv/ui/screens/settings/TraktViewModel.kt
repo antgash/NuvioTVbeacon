@@ -226,6 +226,7 @@ class TraktViewModel @Inject constructor(
                 )
             }
             traktSyncRepository.refresh(TrackingRefreshIntent.USER_INITIATED)
+            traktLibraryService.refreshNow()
             traktAuthService.fetchUserSettings()
             val stats = traktStatsService.getCachedStats()
             _uiState.update {
