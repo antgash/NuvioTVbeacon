@@ -56,5 +56,7 @@ interface LibraryRepository {
     suspend fun deletePersonalList(listId: String, source: LibrarySourceMode)
     suspend fun reorderPersonalLists(orderedListIds: List<String>, source: LibrarySourceMode)
     suspend fun refreshNow()
+    /** Brings a tracker's library up to date if it was last checked a while ago. */
+    suspend fun refreshIfStale() = Unit
     suspend fun applyAutomaticStatusChanges(profileId: Int, changes: List<LibraryStatusChange>)
 }
