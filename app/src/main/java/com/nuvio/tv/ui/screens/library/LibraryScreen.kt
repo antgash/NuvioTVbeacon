@@ -231,6 +231,10 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.onScreenOpened()
+    }
+
     LaunchedEffect(viewMode, servers.revision) {
         if (viewMode == LibraryViewMode.Servers) serversViewModel.load()
     }

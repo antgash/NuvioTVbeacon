@@ -3,6 +3,7 @@ package com.nuvio.tv.data.repository
 import android.content.Context
 import com.nuvio.tv.R
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.data.local.TraktAuthState
 import com.nuvio.tv.data.remote.api.TraktApi
 import com.nuvio.tv.data.remote.dto.trakt.TraktIdsDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktListIdsDto
@@ -71,6 +72,7 @@ class TraktLibraryServiceDiskCacheTest {
     private fun createService(
         store: FakeTraktLibraryStorage,
         activeProfileId: MutableStateFlow<Int> = MutableStateFlow(1),
+        profileFlow: () -> MutableStateFlow<Int> = { activeProfileId },
         watchlistShows: suspend () -> Response<List<TraktListItemDto>>,
         personalLists: suspend () -> Response<List<TraktListSummaryDto>> = { Response.success(emptyList()) },
         syncState: MutableStateFlow<TraktSyncState> = MutableStateFlow(TraktSyncState()),
@@ -114,8 +116,10 @@ class TraktLibraryServiceDiskCacheTest {
             val call = firstArg<suspend (String) -> Response<Any>>()
             call("Bearer test-token")
         }
+        coEvery { traktAuthService.getCurrentAuthState() } returns
+            TraktAuthState(accessToken = "access", refreshToken = "refresh")
         val profileManager = mockk<ProfileManager> {
-            every { this@mockk.activeProfileId } returns activeProfileId
+            every { this@mockk.activeProfileId } answers { profileFlow() }
         }
         return TraktLibraryService(
             appContext = appContext,
@@ -585,5 +589,75 @@ class TraktLibraryServiceDiskCacheTest {
 
         assertEquals(3, fixture.watchlistFetches.get())
         assertTrue(service.observeAllItems().first().any { it.id == "tt0000099" })
+    }
+
+    @Test
+    fun `a page opened before the service notices a profile switch gets the new profile's library`() = runBlocking {
+        val store = newStore()
+        val first = MutableStateFlow(1)
+        val second = MutableStateFlow(2)
+        var profile = first
+        val service = createService(
+            store = store,
+            // The service keeps watching the first flow, as if its own collector had not run yet.
+            profileFlow = { profile },
+            watchlistShows = {
+                Response.success(if (profile.value == 1) emptyList() else listOf(showItem("tt0000002", "Bob Show")))
+            }
+        )
+        waitUntil { store.read(1) != null && !service.observeIsRefreshing().first() }
+
+        profile = second
+
+        assertEquals(
+            listOf("tt0000002"),
+            withTimeout(2_000) { service.observeAllItems().first { it.isNotEmpty() } }.map { it.id }
+        )
+    }
+
+    @Test
+    fun `a failed first download is tried again while the library page stays open`() = runBlocking {
+        val offline = AtomicBoolean(true)
+        val delaysSet = CompletableDeferred<Unit>()
+        val fetches = AtomicInteger(0)
+        val service = createService(
+            store = newStore(),
+            watchlistShows = {
+                delaysSet.await()
+                fetches.incrementAndGet()
+                if (offline.get()) throw IOException("offline")
+                Response.success(listOf(showItem("tt0000001", "Show")))
+            }
+        )
+        service.emptyRetryDelaysMs = List(20) { 200L }
+        delaysSet.complete(Unit)
+        val items = MutableStateFlow(emptyList<String>())
+        val page = launch(Dispatchers.Default) {
+            service.observeAllItems().collect { entries -> items.value = entries.map { it.id } }
+        }
+        waitUntil { fetches.get() >= 2 }
+        assertTrue(items.value.isEmpty())
+
+        offline.set(false)
+
+        withTimeout(3_000) { items.first { it == listOf("tt0000001") } }
+        page.cancel()
+    }
+
+    @Test
+    fun `an empty library is downloaded again even when the Trakt dates stay the same`() = runBlocking {
+        val fixture = ChangedListsFixture()
+        fixture.watchlist = emptyList()
+        fixture.listDates = emptyMap()
+        fixture.start()
+        fixture.awaitStored("w1", "l1")
+
+        fixture.watchlist = listOf(showItem("tt0000001", "Watchlist Show"))
+        val restarted = fixture.start()
+
+        assertEquals(
+            listOf("tt0000001"),
+            withTimeout(2_000) { restarted.observeAllItems().first { it.isNotEmpty() } }.map { it.id }
+        )
     }
 }
