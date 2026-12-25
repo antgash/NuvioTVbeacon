@@ -35,9 +35,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,18 +100,13 @@ class TraktLibraryService @Inject constructor(
     private val cacheTtlMs = 60_000L
     private val fullRefreshIntervalMs = 24L * 60L * 60L * 1_000L
     private val listFetchConcurrency = 3
+    internal var emptyRetryDelaysMs = listOf(5_000L, 15_000L, 30_000L, 60_000L, 120_000L, 300_000L)
+    private var retryJob: Job? = null
 
     init {
         scope.launch {
             profileManager.activeProfileId
                 .collectLatest { profileId ->
-                    if (loadedProfileId != profileId) {
-                        profileGeneration += 1L
-                        loadedProfileId = null
-                        storedContent = null
-                        snapshotState.value = Snapshot()
-                        lastRefreshMs = 0L
-                    }
                     loadProfile(profileId)
                     refresh(RefreshMode.AUTOMATIC)
                 }
@@ -394,8 +391,18 @@ class TraktLibraryService @Inject constructor(
     }
 
     private suspend fun loadProfile(profileId: Int) = loadMutex.withLock {
-        if (loadedProfileId == profileId) return@withLock
-        val generation = profileGeneration
+        if (loadedProfileId == profileId || profileId != profileManager.activeProfileId.value) return@withLock
+        // Whoever notices the switch first gets here, so the previous profile's library goes first.
+        val generation = synchronized(mutationLock) {
+            profileGeneration += 1L
+            loadedProfileId = null
+            storedContent = null
+            snapshotState.value = Snapshot()
+            lastRefreshMs = 0L
+            retryJob?.cancel()
+            retryJob = null
+            profileGeneration
+        }
         val restored = try {
             storage.load(profileId)
                 ?.takeIf(String::isNotBlank)
@@ -411,6 +418,22 @@ class TraktLibraryService @Inject constructor(
             if (restored != null && snapshotState.value.updatedAtMs == 0L) {
                 snapshotState.value = restored
                 storedContent = Triple(restored.listTabs, restored.entriesByList, restored.markers)
+            }
+        }
+    }
+
+    /**
+     * Nothing else asks again after a failed first download (the Library page can stay alive in the
+     * background), so without this it stayed empty until a manual sync.
+     */
+    private fun retryWhileEmpty(profileId: Int, generation: Long) = synchronized(mutationLock) {
+        if (retryJob?.isActive == true || !isCurrent(profileId, generation)) return@synchronized
+        retryJob = scope.launch {
+            for (delayMs in emptyRetryDelaysMs) {
+                delay(delayMs)
+                if (!isCurrent(profileId, generation) || snapshotState.value.updatedAtMs > 0L) return@launch
+                if (!traktAuthService.getCurrentAuthState().isAuthenticated) return@launch
+                refresh(RefreshMode.AUTOMATIC)
             }
         }
     }
@@ -463,7 +486,7 @@ class TraktLibraryService @Inject constructor(
     }
 
     private fun ensureFreshAsync() {
-        if (refreshingState.value || isRecentlyRefreshed()) return
+        if ((refreshingState.value && isActiveProfileLoaded()) || isRecentlyRefreshed()) return
         scope.launch { ensureFresh() }
     }
 
@@ -477,7 +500,10 @@ class TraktLibraryService @Inject constructor(
     }
 
     private fun isRecentlyRefreshed(): Boolean =
-        System.currentTimeMillis() - lastRefreshMs <= cacheTtlMs && snapshotState.value.updatedAtMs > 0L
+        isActiveProfileLoaded() &&
+            System.currentTimeMillis() - lastRefreshMs <= cacheTtlMs && snapshotState.value.updatedAtMs > 0L
+
+    private fun isActiveProfileLoaded(): Boolean = loadedProfileId == profileManager.activeProfileId.value
 
     private suspend fun refresh(mode: RefreshMode): Boolean {
         ensureLoaded()
@@ -493,7 +519,10 @@ class TraktLibraryService @Inject constructor(
             if (mode == RefreshMode.AUTOMATIC && isRecentlyRefreshed()) return@withLock true
             val now = System.currentTimeMillis()
             val full = mode == RefreshMode.FULL || snapshotState.value.let { current ->
-                current.updatedAtMs == 0L || now - current.markers.fullRefreshAtMs >= fullRefreshIntervalMs
+                current.updatedAtMs == 0L ||
+                    // An empty library is cheap to download again, so don't trust the dates for it.
+                    (mode == RefreshMode.AUTOMATIC && current.allEntries.isEmpty()) ||
+                    now - current.markers.fullRefreshAtMs >= fullRefreshIntervalMs
             }
             if (!full && !hasRemoteChanges(snapshotState.value)) {
                 lastRefreshMs = now
@@ -505,7 +534,11 @@ class TraktLibraryService @Inject constructor(
                 val refreshed = runCatching { fetchAndPublish(profileId, generation, full) }.getOrNull()
                 if (!isCurrent(profileId, generation)) return@withLock false
                 lastRefreshMs = now
-                if (refreshed != null) save(profileId, generation, refreshed)
+                if (refreshed != null) {
+                    save(profileId, generation, refreshed)
+                } else if (snapshotState.value.updatedAtMs == 0L) {
+                    retryWhileEmpty(profileId, generation)
+                }
                 refreshed != null
             } finally {
                 refreshingState.value = false

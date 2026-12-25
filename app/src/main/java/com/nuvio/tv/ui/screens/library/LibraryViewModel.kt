@@ -33,6 +33,7 @@ import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.LibraryListPrivacy
 import com.nuvio.tv.domain.repository.LibraryRepository
 import android.content.Context
+import android.util.Log
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -497,6 +498,19 @@ class LibraryViewModel @Inject constructor(
 
     suspend fun getPlayerPreference(): PlayerPreference =
         playerSettingsDataStore.playerSettings.first().playerPreference
+
+    /** The page is kept alive between visits, so opening it again has to ask for a check itself. */
+    fun onScreenOpened() {
+        viewModelScope.launch {
+            try {
+                libraryRepository.refreshIfStale()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("LibraryViewModel", "Unable to check the library", error)
+            }
+        }
+    }
 
     fun onRefresh() {
         if (_uiState.value.isSyncing) return
