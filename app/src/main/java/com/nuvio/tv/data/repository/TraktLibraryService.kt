@@ -25,9 +25,11 @@ import com.nuvio.tv.domain.model.LibraryListPrivacy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +68,8 @@ class TraktLibraryService @Inject constructor(
 
     private val cacheTtlMs = 60_000L
     private val listFetchConcurrency = 3
+    internal var emptyRetryDelaysMs = listOf(5_000L, 15_000L, 30_000L, 60_000L, 120_000L, 300_000L)
+    private var retryJob: Job? = null
 
     init {
         scope.launch {
@@ -307,8 +311,28 @@ class TraktLibraryService @Inject constructor(
             snapshotState.value = Snapshot()
             refreshingState.value = false
             lastRefreshMs = 0L
+            retryJob?.cancel()
+            retryJob = null
         }
     }
+
+    /**
+     * Nothing else asks again after a failed first download (the Library page can stay alive in the
+     * background), so without this it stayed empty until a manual sync. Called with [refreshMutex] held.
+     */
+    private fun retryWhileEmpty() {
+        if (retryJob?.isActive == true) return
+        val profileId = profileManager.activeProfileId.value
+        retryJob = scope.launch {
+            for (delayMs in emptyRetryDelaysMs) {
+                delay(delayMs)
+                if (profileManager.activeProfileId.value != profileId || snapshotState.value.updatedAtMs > 0L) return@launch
+                if (!traktAuthService.getCurrentAuthState().isAuthenticated) return@launch
+                refresh(force = false)
+            }
+        }
+    }
+
     suspend fun ensureFresh() {
         refresh(force = false)
     }
@@ -327,6 +351,7 @@ class TraktLibraryService @Inject constructor(
                 val snapshotToUse = refreshed ?: previous
                 snapshotState.value = snapshotToUse
                 lastRefreshMs = now
+                if (snapshotToUse.updatedAtMs == 0L) retryWhileEmpty()
                 refreshed != null
             } finally {
                 refreshingState.value = false

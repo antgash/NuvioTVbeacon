@@ -353,6 +353,12 @@ class LibraryRepositoryImpl @Inject constructor(
             ?.refresh(TrackingRefreshIntent.USER_INITIATED)
     }
 
+    override suspend fun refreshIfStale() {
+        sourceMode.first().providerId
+            ?.let(trackingProviders::provider)
+            ?.refresh(TrackingRefreshIntent.AUTOMATIC)
+    }
+
 
     private fun LibraryEntryInput.toSavedLibraryItem(): SavedLibraryItem {
         return SavedLibraryItem(
