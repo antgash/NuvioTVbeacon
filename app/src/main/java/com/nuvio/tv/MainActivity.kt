@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -568,7 +569,9 @@ open class MainActivity : ComponentActivity() {
             if (chosenByLauncher) {
                 splashTriggered = true
                 hasSelectedProfileThisSession = true   // runs once: chosenByLauncher needs it false
-                if (authManager.authState.value is AuthState.FullAccount) startupSyncService.requestSyncNow()
+                SideEffect {
+                    if (authManager.authState.value is AuthState.FullAccount) startupSyncService.requestSyncNow()
+                }
             }
 
             // A launcher asked for the profile picker (e.g. for a PIN-protected profile).
