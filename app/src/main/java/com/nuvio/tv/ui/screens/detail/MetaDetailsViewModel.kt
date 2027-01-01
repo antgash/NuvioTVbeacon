@@ -93,6 +93,8 @@ import javax.inject.Inject
 
 private const val TAG = "MetaDetailsViewModel"
 
+private const val MAX_RATE_LIMITED_TRAILER_RETRIES = 2
+
 /**
  * Whether pressing Back on the full-screen trailer should hand playback back to the
  * detail page as a background trailer instead of stopping it.
@@ -3347,7 +3349,7 @@ class MetaDetailsViewModel @Inject constructor(
                 null
             }
 
-            val inAppSource = if (AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
+            suspend fun findInAppSource() = if (AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
                 trailerService.getTrailerPlaybackSource(
                     title = meta.name,
                     year = year,
@@ -3364,6 +3366,15 @@ class MetaDetailsViewModel @Inject constructor(
                 }
             } else {
                 null
+            }
+            var inAppSource = findInAppSource()
+            // While YouTube refuses requests a miss says nothing about the title, so look again
+            // once the pause is over instead of leaving the page without its trailer.
+            var retriesLeft = MAX_RATE_LIMITED_TRAILER_RETRIES
+            while (inAppSource == null && retriesLeft > 0 && trailerService.isRateLimited()) {
+                retriesLeft--
+                delay(trailerService.rateLimitRemainingMs() + 500L)
+                inAppSource = findInAppSource()
             }
             val externalSource = if (inAppSource == null && !AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
                 val externalUrl = if (AppFeaturePolicy.externalTrailerPlaybackEnabled) {
