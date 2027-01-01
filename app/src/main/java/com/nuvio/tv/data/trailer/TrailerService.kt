@@ -78,6 +78,9 @@ class TrailerService(
      */
     fun isRateLimited(): Boolean = inAppYouTubeExtractor.isRateLimited()
 
+    /** How long until YouTube is asked again, 0 when it isn't refusing requests. */
+    fun rateLimitRemainingMs(): Long = inAppYouTubeExtractor.rateLimitRemainingMs()
+
     /**
      * Search for a trailer by title, year, tmdbId, and type.
      * Returns the trailer playback source (video URL + optional separate audio URL) or null.

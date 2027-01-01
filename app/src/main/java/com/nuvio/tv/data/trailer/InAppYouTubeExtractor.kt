@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withTimeout
 import okhttp3.Headers
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -189,10 +190,11 @@ private val CLIENTS = listOf(
 
 @Singleton
 class InAppYouTubeExtractor internal constructor(
+    private val testInterceptor: Interceptor? = null,
     private val canDecodeVideo: (codecs: String, width: Int, height: Int, fps: Int) -> Boolean
 ) {
     @Inject
-    constructor() : this(VideoDecoderSupport::canDecode)
+    constructor() : this(canDecodeVideo = VideoDecoderSupport::canDecode)
 
     private val gson = Gson()
 
@@ -205,6 +207,7 @@ class InAppYouTubeExtractor internal constructor(
             .writeTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
+            .apply { testInterceptor?.let(::addInterceptor) }
             .build()
     }
 
@@ -246,6 +249,9 @@ class InAppYouTubeExtractor internal constructor(
      */
     fun isRateLimited(): Boolean = rateLimitGate.isBlocked()
 
+    /** How long until extraction is tried again, 0 when it isn't paused. */
+    fun rateLimitRemainingMs(): Long = rateLimitGate.remainingMs()
+
     /**
      * Returns cached watch config, fetching from watch page only if:
      *  - No cached config exists yet (first call)
@@ -278,9 +284,6 @@ class InAppYouTubeExtractor internal constructor(
                 method = "GET",
                 headers = DEFAULT_HEADERS
             )
-            if (watchResponse.status == HTTP_TOO_MANY_REQUESTS) {
-                throw RateLimitedException("watch page returned 429")
-            }
             if (!watchResponse.ok) {
                 // If we have a stale config, prefer it over failing
                 val stale = cachedConfig.get()
@@ -288,9 +291,11 @@ class InAppYouTubeExtractor internal constructor(
                     Log.w(TAG, "Watch page failed (${watchResponse.status}), using stale config")
                     return@withLock stale
                 }
-                // The watch page can be replaced by a consent or bot-check page while the player
-                // API still answers, so continue with the fallback key. It is cached only briefly,
-                // so the watch page is tried again soon, but not on every extraction.
+                // The watch page can be refused (429) or replaced by a consent or bot-check page
+                // while the player API still answers, so continue with the fallback key. The
+                // visitor id then comes from the first player reply, see [rememberVisitorData].
+                // It is cached only briefly, so the watch page is tried again soon, but not on
+                // every extraction.
                 Log.w(TAG, "Watch page failed (${watchResponse.status}), using the fallback key")
                 val fallback = CachedConfig(
                     apiKey = FALLBACK_API_KEY,
@@ -310,6 +315,20 @@ class InAppYouTubeExtractor internal constructor(
             cachedConfig.set(newConfig)
             Log.d(TAG, "Watch config cached (visitor=${!parsed.visitorData.isNullOrBlank()})")
             newConfig
+        }
+    }
+
+    /**
+     * Keeps the visitor id YouTube hands out in a player reply when the watch page gave none.
+     * Without one, YouTube answers nearly every video with the bot check.
+     */
+    private fun rememberVisitorData(visitorData: String) {
+        cachedConfig.updateAndGet { config ->
+            if (config != null && config.visitorData.isNullOrBlank()) {
+                config.copy(visitorData = visitorData)
+            } else {
+                config
+            }
         }
     }
 
@@ -423,18 +442,32 @@ class InAppYouTubeExtractor internal constructor(
         val pendingClients = CLIENTS.iterator()
         var loginRequiredCount = 0
         var botCheckCount = 0
+        var visitorData = config.visitorData?.takeIf { it.isNotBlank() }
+
+        /** Asks [client], once more with the visitor id from its own reply if we had none. */
+        fun askClient(client: YouTubeClient): Map<*, *> {
+            fun ask() = fetchPlayerResponse(
+                apiKey = config.apiKey,
+                videoId = videoId,
+                client = client,
+                visitorData = visitorData,
+                cookieHeader = null
+            )
+
+            val response = ask()
+            if (visitorData != null) return response
+            val replyVisitorData = visitorDataFromReply(response) ?: return response
+            visitorData = replyVisitorData
+            rememberVisitorData(replyVisitorData)
+            val status = response.mapValue("playabilityStatus")?.stringValue("status")
+            return if (status == "LOGIN_REQUIRED") ask() else response
+        }
 
         suspend fun queryNextClient() {
             kotlinx.coroutines.yield()
             val client = pendingClients.next()
             try {
-                val playerResponse = fetchPlayerResponse(
-                    apiKey = config.apiKey,
-                    videoId = videoId,
-                    client = client,
-                    visitorData = config.visitorData,
-                    cookieHeader = null
-                )
+                val playerResponse = askClient(client)
 
                 val playabilityStatus = playerResponse.mapValue("playabilityStatus")
                 val status = playabilityStatus?.stringValue("status")
@@ -1092,6 +1125,9 @@ class InAppYouTubeExtractor internal constructor(
         return headers.build()
     }
 }
+
+internal fun visitorDataFromReply(playerResponse: Map<*, *>): String? =
+    playerResponse.mapValue("responseContext")?.stringValue("visitorData")?.takeIf { it.isNotBlank() }
 
 private data class RequestResponse(
     val ok: Boolean,
