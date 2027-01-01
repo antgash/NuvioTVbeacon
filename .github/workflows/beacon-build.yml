@@ -230,7 +230,16 @@ jobs:
           TAG="test-$VER"
           mapfile -t apks < <(find app/build/outputs/apk/full/release -maxdepth 1 -name '*.apk' | sort)
           [ ${#apks[@]} -gt 0 ] || { echo "No APKs were built" >&2; exit 1; }
-          git tag -f "$TAG"
+          # Tag exactly the code that was built, but with this repo's own workflow files: GitHub refuses a push from
+          # Actions that changes .github/workflows, and a new Nuvio release often does.
+          SRC="origin/${{ matrix.target.source || 'beacon' }}"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/tag-index"
+          git read-tree HEAD
+          git rm -r -q --cached --ignore-unmatch .github/workflows
+          git read-tree --prefix=.github/workflows/ "$SRC:.github/workflows"
+          COMMIT=$(git commit-tree "$(git write-tree)" -p "$SRC" -m "Nuvio $VER")
+          unset GIT_INDEX_FILE
+          git tag -f "$TAG" "$COMMIT"
           git push --force origin "refs/tags/$TAG"   # replaces a tag left by a run that failed after pushing it
           if [ "${{ matrix.target.prerelease }}" = "true" ]; then CHANNEL="Beta"; else CHANNEL="Stable"; fi
           args=(--verify-tag --prerelease --latest=false --title "Test build: Nuvio $VER" --notes "Test build ($CHANNEL), not released to everyone yet. $CHANNEL: official Nuvio ${{ matrix.target.tag }} with this fork's changes (${{ matrix.target.source || 'beacon' }} ${{ steps.apply.outputs.beacon_sha }}). Installs next to official Nuvio as $BEACON_APP_ID.")
